@@ -30,6 +30,20 @@ Uploading the same file again updates the same draft, so the link you shared kee
 
 Every upload requires a bearer publishing key, on every configuration; there is no tokenless upload path and no server setting that restores one. A request with no `Authorization` header is rejected with 401, and an invalid credential is never downgraded to an unauthenticated upload.
 
+### Hosting an image
+
+`upload-image` hosts one PNG, JPEG, GIF, or WebP file and prints a URL that returns its raw bytes, for a screenshot another service fetches or a page embeds:
+
+```sh
+npx --yes patchpage upload-image ./screenshot.png --json
+# {
+#   "id": "k7f2m9x1a3b8",
+#   "url": "https://post.example.com/i/k7f2m9x1a3b8.png"
+# }
+```
+
+An instance hosts images only for a token its operator issued, so this is for a server you run or one whose operator gave you a token. A publishing key minted on first upload is refused, on the official instance too. An image's URL never changes what it returns, and it stays up on the same clock a page does.
+
 ## Fair use, and how long pages stay up
 
 The hosted instance is free for everyone, which only works with limits: up to **512 KiB** per page, **5 new publishing keys** per network address per day, **1,000 live pages** per key, and **10 new pages per minute**. A page stays up for at least **90 days** after it was last published or updated, and every visit keeps it alive for at least another **30 days**; a page nobody reads for months eventually expires and is permanently deleted. Republishing before then resets the clock. The [acceptable use policy](https://patchyhq.com/acceptable-use) carries the current numbers and the rules.
@@ -80,7 +94,7 @@ This is a Turborepo monorepo managed with pnpm.
 - `packages/cli` — the `patchpage` npm package: the command-line uploader.
 - `packages/core` — shared HTML validation, hashing, and ID helpers (`@patchpage/core`).
 - `packages/db` — metadata store with Postgres and JSON-file drivers, plus schema migrations (`@patchpage/db`).
-- `packages/storage` — HTML object storage adapters: filesystem and Azure Blob (`@patchpage/storage`).
+- `packages/storage` — object storage adapters for pages and images: filesystem and Azure Blob (`@patchpage/storage`).
 - `packages/config` — environment-variable parsing and server configuration (`@patchpage/config`).
 - `infra/azure` — OpenTofu for a worked Azure Container Apps self-hosting deployment.
 - `skills/patchpage` — the bundled agent skill.
@@ -88,7 +102,7 @@ This is a Turborepo monorepo managed with pnpm.
 
 ## Local development
 
-The default local mode needs no Postgres: it uses a JSON metadata file and filesystem HTML storage.
+The default local mode needs no Postgres: it uses a JSON metadata file and filesystem storage.
 
 ```sh
 pnpm install &&

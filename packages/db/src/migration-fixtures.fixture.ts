@@ -262,6 +262,7 @@ export function retiredAnonymousDraftJsonRows(): {
       id: RETIRED_ANONYMOUS_DRAFT_ID,
       accountId: "acct_anonymous",
       title: "Anonymous draft",
+      contentType: "text/html",
       visibility: "unlisted",
       currentVersionId: RETIRED_ANONYMOUS_VERSION_ID,
       repoOrg: null,

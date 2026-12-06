@@ -115,10 +115,44 @@ Credential selection is deterministic: `PATCHPAGE_API_TOKEN` wins over the token
 
 With credentials, uploading a file the CLI has seen before updates that same draft (a new version). If that cached draft is unavailable, the upload fails; pass `--new` to create a brand-new draft with a server-generated ID. `--draft <draft-id>` is update-only: it can add a version to an existing active draft your own token owns, but it never creates a draft at a caller-chosen ID. Unknown, unavailable, or unowned targets fail with the same generic update error.
 
+### `patchpage upload-image <file> [--json] [--api-url <url>]`
+
+Host one image and print its URL. Accepts PNG, JPEG, GIF, and WebP, up to 5 MiB; the format is read from the file's content, not its name.
+
+```sh
+patchpage upload-image ./screenshot.png
+# Uploaded image
+# URL: https://post.example.com/i/k7f2m9x1a3b8.png
+# Image ID: k7f2m9x1a3b8
+```
+
+With `--json` it prints the ID and URL as JSON and nothing else:
+
+```sh
+patchpage upload-image ./screenshot.png --json
+# {
+#   "id": "k7f2m9x1a3b8",
+#   "url": "https://post.example.com/i/k7f2m9x1a3b8.png"
+# }
+```
+
+The URL returns the image's raw bytes to any client, with no login and no redirect, so another service can fetch it or a page can embed it. It is public and unlisted like a page's. Its content never changes: an image cannot be updated, and hosting the same file again makes a second image with its own URL. It stays up as long as a page does — at least 90 days, and longer while it is still being fetched.
+
+**It needs a token the instance's operator issued.** An instance hosts images only for those, so a publishing key minted by `upload` is refused, and `upload-image` never mints a key: with none stored it stops and says so. On the official instance that means image hosting is not open to self-serve keys.
+
+### `patchpage delete-image <id> [--api-url <url>]`
+
+Delete an image hosted with this token, named by the ID `upload-image` printed. It takes the ID rather than the URL because the instance it asks is resolved the way every command resolves it, never read out of an argument. It deletes images only; handed a page's ID it reports nothing to delete.
+
+```sh
+patchpage delete-image k7f2m9x1a3b8
+# Deleted image k7f2m9x1a3b8
+```
+
 ## Flags
 
-- `--api-url <url>` — override the API base URL for this command (available on `auth set`, `whoami`, `status`, and `upload`).
-- `--json` — on `status`, print the report as JSON. It is required, because JSON is the only format `status` offers.
+- `--api-url <url>` — override the API base URL for this command (available on `auth set`, `whoami`, `status`, `upload`, `upload-image`, and `delete-image`).
+- `--json` — on `status`, print the report as JSON. It is required, because JSON is the only format `status` offers. On `upload-image`, print the image's `id` and `url` as JSON and nothing else.
 - `--token-stdin` — on `auth set`, read exactly one non-empty token from redirected stdin. This is the explicit automation path and is rejected when stdin is a terminal.
 - `--new` — on `upload`, always create a new draft with a server-generated ID instead of updating the one previously uploaded from this path. It cannot be combined with `--draft`.
 - `--draft <draft-id>` — on `upload`, update a specific existing draft. This is update-only and never creates a new draft. It cannot be combined with `--new`.
@@ -127,7 +161,7 @@ With credentials, uploading a file the CLI has seen before updates that same dra
 ## Environment variables
 
 - `PATCHPAGE_API_URL` — API base URL. Overrides the stored config; overridden by `--api-url`. Default: `https://post.patchyhq.com`.
-- `PATCHPAGE_API_TOKEN` — API token for ordinary authenticated commands such as `whoami` and `upload`. It overrides the token stored for the resolved instance and is useful in CI; `auth set` does not read it. When neither it nor a stored token exists, `upload` mints a publishing token for the resolved instance and uses that; there is no credential-free upload.
+- `PATCHPAGE_API_TOKEN` — API token for ordinary authenticated commands such as `whoami`, `upload`, `upload-image`, and `delete-image`. It overrides the token stored for the resolved instance and is useful in CI; `auth set` does not read it. When neither it nor a stored token exists, `upload` mints a publishing token for the resolved instance and uses that; there is no credential-free upload. The image commands never mint.
 - `PATCHPAGE_STATE_DIR` — directory for the CLI's config, credentials, and draft cache. Default: `~/.patchpage`.
 
 Setting any of these to the empty string means the same thing as leaving it unset.

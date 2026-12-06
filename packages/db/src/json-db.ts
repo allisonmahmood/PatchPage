@@ -12,7 +12,7 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 import { TextDecoder, types as utilTypes } from "node:util";
-import { newInternalId, sha256 } from "@patchpage/core";
+import { isDraftContentType, newInternalId, PAGE_CONTENT_TYPE, sha256 } from "@patchpage/core";
 import {
   applyJsonMigrations,
   JSON_MIGRATION_LEDGER_KEY,
@@ -357,6 +357,7 @@ export class JsonFilePatchPageDb implements PatchPageDb {
           id: input.draftId,
           accountId: input.accountId,
           title,
+          contentType: input.contentType,
           visibility: "unlisted",
           currentVersionId: input.versionId,
           repoOrg,
@@ -1241,6 +1242,7 @@ function isDraftRecord(value: unknown): value is DraftRecord {
     typeof value.id === "string" &&
     typeof value.accountId === "string" &&
     typeof value.title === "string" &&
+    isDraftContentType(value.contentType) &&
     (value.visibility === "unlisted" ||
       value.visibility === "public" ||
       value.visibility === "private") &&
@@ -1518,10 +1520,13 @@ function assertUploadTarget(
   }
 
   // An expired draft is unavailable to its owner too: republishing is the way
-  // back, and it comes through the create path with a new ID.
+  // back, and it comes through the create path with a new ID. So is anything
+  // but a page being updated with a page: an image never gains a version.
   if (
     !existingDraft ||
     existingDraft.accountId !== input.accountId ||
+    input.contentType !== PAGE_CONTENT_TYPE ||
+    existingDraft.contentType !== PAGE_CONTENT_TYPE ||
     existingDraft.deletedAt ||
     existingDraft.disabledAt ||
     isExpired(existingDraft, now)

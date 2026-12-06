@@ -36,6 +36,10 @@ _Avoid_: install snippet (older internal name), install command (only one of its
 What an auth token is called in front of the user — "your publishing key, saved on this machine". *Token*, *instance*, and *mint* stay out of user-facing copy except on the own-instance path, where operator vocabulary is correct.
 _Avoid_: token (in user-facing copy), password, account
 
+**Image**:
+One image file hosted at its own URL, for a screenshot another service fetches or a page embeds. Hosting one is a one-way act with none of a page's machinery: it never enters the draft cache, so the same file hosted twice is two images, and it never triggers auto-mint, because an instance hosts images only for a token its operator issued.
+_Avoid_: asset, attachment, published image (a page is published; an image is hosted)
+
 **Draft cache**:
 The per-instance record linking a local file to the draft it produced, so republishing the same file updates that draft instead of creating a new one.
 _Avoid_: upload history, manifest

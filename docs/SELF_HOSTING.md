@@ -218,7 +218,7 @@ DATABASE_URL=postgres://user:password@host:5432/patchpage
 # Container image default: /data/patchpage-db.json
 PATCHPAGE_DB_FILE=.local/patchpage-db.json
 
-# HTML object storage: "filesystem" or "azure-blob"
+# Object storage for pages and images: "filesystem" or "azure-blob"
 # Defaults to "filesystem".
 PATCHPAGE_STORAGE_DRIVER=filesystem
 # Source default: .local/drafts
@@ -278,9 +278,9 @@ Unlike the buckets above, this ceiling is not process-local: it is recounted fro
 
 Every draft carries a retention clock. Publishing a new version restarts it at 90 days, and serving a draft with less than 30 days left tops it back up to 30 — so a page that is still read stays up, and one that nobody visits runs out. A draft whose clock has run out immediately stops serving (`404`) and is refused as an update target.
 
-Expiry is a **hard delete**. An in-process sweep runs hourly, and once at startup, in the same process that serves pages: it deletes the expired draft's record, its versions, its upload events, and the stored HTML behind them. No copy is kept anywhere and there is no restore — republishing is the only way back, and it produces a new draft with a new URL. Deleted and disabled drafts age out the same way, which is what eventually frees their storage. The sweep is safe to run while serving and takes at most 1000 drafts per run, so a large backlog drains across several runs.
+Expiry is a **hard delete**. An in-process sweep runs hourly, and once at startup, in the same process that serves pages: it deletes the expired draft's record, its versions, its upload events, and the stored content behind them. No copy is kept anywhere and there is no restore — republishing is the only way back, and it produces a new draft with a new URL. Deleted and disabled drafts age out the same way, which is what eventually frees their storage. The sweep is safe to run while serving and takes at most 1000 drafts per run, so a large backlog drains across several runs.
 
-Because the record is deleted before its stored objects, a crash mid-sweep can leave an unreachable HTML object behind. Nothing serves it and no later run will find it, so reclaim it from `PATCHPAGE_STORAGE_DIR` (or your blob container) by hand if you care about the bytes.
+Because the record is deleted before its stored objects, a crash mid-sweep can leave an unreachable object behind. Nothing serves it and no later run will find it, so reclaim it from `PATCHPAGE_STORAGE_DIR` (or your blob container) by hand if you care about the bytes.
 
 An expired draft still counts against its creator's [draft quota](#per-token-draft-quotas) until the sweep removes it, because its row and its content are both still there.
 
@@ -303,6 +303,57 @@ rm -rf "$PIN_TMP_DIR"
 `POST /api/drafts/:draftId/unpin` reverses it. Both return `404` for a draft that is not there, and `403` for a token without the `admin` scope — including the token that created the draft. A pinned draft is never expired and never swept, however long it sits; in every other respect it is ordinary. Its clock keeps running underneath the pin and visits keep topping it up, so unpinning hands it back to whatever time it had left: a page still being read keeps its 30-day visit window, and one nobody has read in months expires at once.
 
 A pin only ever holds a page that is **in service**. Deleting or disabling a draft ends its pin, and pinning a draft that is already deleted or disabled returns `404` — so a pin can never keep a moderated or withdrawn page's storage alive. Unpinning works on any draft that still has a row, which means a pin can never get stuck out of reach.
+
+### Image hosting
+
+Besides pages, an instance hosts images: one PNG, JPEG, GIF, or WebP file of up to 5 MiB, served as its raw bytes at `/i/<id>.<ext>`. There is nothing to configure and no setting to turn it on.
+
+```sh
+npx --yes patchpage upload-image ./screenshot.png --json
+# {
+#   "id": "k7f2m9x1a3b8",
+#   "url": "https://post.example.com/i/k7f2m9x1a3b8.png"
+# }
+```
+
+**Only a token you issued can host an image.** `POST /api/images` needs the `upload` scope and a token on a principal that was not self-service minted. A self-service token is refused with HTTP `403` and `{ "ok": false, "code": "operator_issued_token_required", "error": "..." }` before its body is read, whatever `PATCHPAGE_ALLOW_SELF_SERVICE_TOKENS` says. A page is framed, footered with a report link, and capped at 512 KiB; an image is raw bytes at a URL made to be embedded elsewhere, which is the thing an anonymous upload host gets abused for. So an instance that hands keys to strangers still hosts images only for the people its operator chose.
+
+An image is a draft, so every guardrail on this page applies to it without a second copy:
+
+- It takes a slot in its creating token's [draft quota](#per-token-draft-quotas) and a turn in `PATCHPAGE_DRAFT_CREATE_RATE_LIMIT_PER_MINUTE`, alongside pages.
+- It carries the same [retention clock](#draft-expiry-and-pinned-drafts): 90 days from upload, topped up to 30 by a fetch, then hard-deleted by the sweep. A `HEAD` is not a visit. Pin an image that must outlive the clock.
+- Its owner deletes it with `DELETE /api/images/:id` or `patchpage delete-image`, and the [moderation](#moderation) endpoints read, disable, and delete it by the same ID. The moderation read reports its `contentType`. `/report/<id>` takes a report on it, though a raw image carries no report link of its own.
+
+What is different is what makes the URL safe to hand out:
+
+- **Immutable.** An image has one version and cannot be updated; a page upload naming its ID is refused like any unknown draft, and serving always returns the version that was uploaded. The URL is cached `public, max-age=31536000, immutable`.
+- **The bytes decide the format.** The server recognizes an image by its signature, not its filename or declared type, and that decides both the `Content-Type` it is served with and the extension in its URL. SVG is not accepted. Images are stored as uploaded: nothing is decoded or re-encoded, so metadata such as EXIF passes through.
+- **Served as a file, not a document.** Responses carry `X-Content-Type-Options: nosniff`, `X-Robots-Tag: noindex`, and `Content-Security-Policy: default-src 'none'; sandbox`. No cookie, no credential, no redirect, and no client is turned away.
+
+To send one without the CLI, post the bytes as the body with their image type:
+
+```sh
+# Keep the credential out of argv: put the header in an owner-only file first.
+IMAGE_TMP_DIR="$(mktemp -d)" && chmod 700 "$IMAGE_TMP_DIR"
+(umask 077; printf 'Authorization: Bearer %s\n' "$UPLOAD_TOKEN" \
+  > "$IMAGE_TMP_DIR/auth.headers")
+
+curl --fail --silent --show-error --request POST \
+  --header "@$IMAGE_TMP_DIR/auth.headers" \
+  --header 'Content-Type: image/png' \
+  --data-binary @./screenshot.png \
+  "$API_URL/api/images?filename=screenshot.png"
+# {"ok":true,"id":"k7f2m9x1a3b8","url":"https://post.example.com/i/k7f2m9x1a3b8.png","contentType":"image/png","fileSize":48211}
+
+rm -rf "$IMAGE_TMP_DIR"
+```
+
+Two consequences of that year-long cache are worth knowing before you rely on it:
+
+- **Deleting an image stops your server serving it, and recalls nothing.** A browser that already fetched it keeps its copy, and so does any shared cache or CDN in front of your instance, for up to a year. PatchPage never calls a purge API. If you run a CDN and take an image down, purge it there yourself.
+- **A fetch answered from a cache is not a visit.** Only requests that reach the server top up the retention clock. Behind a shared cache an image can be widely seen and still expire on schedule, 90 days after upload. Pin an image that has to stay.
+
+The server serves an image itself, the same as a page, so a heavily hotlinked image is egress and memory your instance pays for.
 
 ### Self-service minting
 
@@ -332,7 +383,7 @@ Setting a key turns on capture for seven business events, and only those seven:
 | Event | When | Properties |
 | --- | --- | --- |
 | `token.minted` | A token is issued, self-service or by an operator | `apiTokenId`, `selfService` |
-| `draft.created` | An upload creates a draft | `draftId`, `apiTokenId`, `versionNumber`, `htmlBytes` |
+| `draft.created` | An upload creates a draft | `draftId`, `apiTokenId`, `versionNumber`, and `htmlBytes` for a page or `contentType` and `imageBytes` for an image |
 | `draft.updated` | An upload adds a version | `draftId`, `apiTokenId`, `versionNumber`, `htmlBytes` |
 | `draft.reported` | A reader files a report | `draftId`, `reasonGiven` |
 | `draft.disabled` | A draft is disabled | `draftId`, `admin` |
@@ -360,7 +411,7 @@ Do not share one JSON file between multiple PatchPage processes, workers, or rep
 
 ### Storage drivers
 
-- `filesystem` — writes HTML objects to `PATCHPAGE_STORAGE_DIR` on local disk. Simplest option.
+- `filesystem` — writes pages and images to `PATCHPAGE_STORAGE_DIR` on local disk. Simplest option.
 - `azure-blob` — Azure Blob Storage, authenticating with a connection string or, when none is set, a managed identity.
 
 ## Database migration

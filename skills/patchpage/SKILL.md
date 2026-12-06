@@ -72,6 +72,26 @@ Behavior:
   reports what this machine already holds, without touching the network; its seven keys
   and their values are tabled in `references/onboarding.md`.
 
+## Hosting an image
+
+`upload-image` hosts one PNG, JPEG, GIF, or WebP file, up to 5 MiB, and returns a URL that
+serves its raw bytes: for a screenshot another service fetches, or an `<img>` in a page.
+
+```bash
+npx --yes patchpage upload-image './screenshot.png' --json
+```
+
+- `--json` prints the image's `id` and `url` and nothing else. The URL ends in the
+  format the file actually is.
+- It needs a token the instance's operator issued. A publishing key minted by `upload`
+  is refused and `upload-image` never mints one, so on the official instance this works
+  only for someone its operator gave a token to. When it is refused, say so plainly
+  and stop; do not retry or mint.
+- The link is public and unlisted like a page's, and what it returns never changes. It
+  expires like a page: at least 90 days, longer while it is still being fetched.
+- `delete-image` with the image's `id` removes an image this token hosted. It takes the
+  ID, not the URL.
+
 ## Publishing to the user's own instance
 
 Take this path only when the user asserts their own PatchPage deployment, or when
@@ -171,5 +191,5 @@ Blocked or unsafe:
   `--token-stdin` for automation.
 - The key file is the user's whole identity on an instance. Losing it means losing the
   ability to edit or delete the pages it created; the pages stay up.
-- PatchPage is not a social scheduler. It hosts static HTML pages.
+- PatchPage is not a social scheduler. It hosts static HTML pages and images.
 - Hand over a link or a local file rather than pasting giant HTML into chat.

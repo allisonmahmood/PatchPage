@@ -11,6 +11,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync
 } from "node:fs";
 import os from "node:os";
@@ -18,7 +19,7 @@ import path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 import { Command } from "commander";
-import { sha256, validateHtml } from "@patchpage/core";
+import { isDraftId, MAX_IMAGE_BYTES, sha256, validateHtml, validateImage } from "@patchpage/core";
 
 const VERSION = typeof __PATCHPAGE_VERSION__ === "string" ? __PATCHPAGE_VERSION__ : "0.0.0-dev";
 const DEFAULT_API_URL = "https://post.patchyhq.com";
@@ -302,6 +303,85 @@ program
     }
   });
 
+program
+  .command("upload-image")
+  .argument("<file>", "Image file path: PNG, JPEG, GIF, or WebP")
+  .option("--json", "Print the image's ID and URL as JSON")
+  .option("--api-url <url>", "Override the configured PatchPage API base URL")
+  .description("Host an image and print its URL. Needs a token the instance's operator issued.")
+  .action(async (file: string, options: { json?: boolean; apiUrl?: string }) => {
+    const resolvedFile = path.resolve(file);
+    const bytes = readImageFile(resolvedFile);
+    const validation = validateImage(bytes);
+    if (!validation.ok) throw new CliError(validation.error);
+
+    // Local validation gates the network, as it does for a page.
+    const { apiUrl, apiToken } = readImageAuth(options.apiUrl);
+
+    const filename = encodeURIComponent(path.basename(resolvedFile));
+    const response = await fetch(`${apiUrl}/api/images?filename=${filename}`, {
+      method: "POST",
+      headers: {
+        // What the bytes are, not what the file is named.
+        "Content-Type": validation.format.contentType,
+        "User-Agent": `patchpage/${VERSION}`,
+        Authorization: `Bearer ${apiToken}`
+      },
+      body: bytes
+    });
+
+    const body = await readResponseJson(response);
+    if (!response.ok) throw new CliError(imageUploadFailureMessage(apiUrl, response, body));
+
+    // An image is not a file the CLI republishes, so the draft cache never
+    // learns about it: uploading the same file twice hosts it twice.
+    if (options.json) {
+      console.log(JSON.stringify({ id: body.id, url: body.url }, null, 2));
+      return;
+    }
+    console.log("Uploaded image");
+    console.log(`URL: ${body.url}`);
+    console.log(`Image ID: ${body.id}`);
+  });
+
+program
+  .command("delete-image")
+  .argument("<id>", "Image ID, as upload-image printed it")
+  .option("--api-url <url>", "Override the configured PatchPage API base URL")
+  .description("Delete an image hosted with this token.")
+  .action(async (imageId: string, options: { apiUrl?: string }) => {
+    // The ID and nothing else. A URL would name a host too, and the instance
+    // this command talks to is chosen the way every command chooses it — a
+    // host read out of an argument would be a second, silent answer to that.
+    if (!isDraftId(imageId)) {
+      throw new CliError(
+        "Not an image ID. Pass the ID that upload-image printed, not the image's URL."
+      );
+    }
+
+    const { apiUrl, apiToken } = readImageAuth(options.apiUrl);
+    const response = await fetch(`${apiUrl}/api/images/${imageId}`, {
+      method: "DELETE",
+      headers: {
+        "User-Agent": `patchpage/${VERSION}`,
+        Authorization: `Bearer ${apiToken}`
+      }
+    });
+
+    const body = await readResponseJson(response);
+    if (!response.ok) {
+      if (response.status === 404) {
+        throw new CliError(
+          `No image ${imageId} to delete on ${apiUrl}. It may already be gone, or belong to another token.`
+        );
+      }
+      const hint = response.status === 401 || response.status === 403 ? defaultHostHint(apiUrl) : "";
+      throw new CliError(`${body.error || "Delete failed."}${hint}`);
+    }
+
+    console.log(`Deleted image ${imageId}`);
+  });
+
 program.exitOverride();
 
 program.parseAsync(process.argv).catch((error: unknown) => {
@@ -443,6 +523,40 @@ function readUploadAuth(apiUrlOverride: string | undefined): {
   if (stored !== undefined) return { apiUrl, apiToken: stored.token };
 
   return { apiUrl, apiToken: null };
+}
+
+/**
+ * The credential an image command sends. It walks the upload chain and stops
+ * where `upload` would mint: a minted token is a self-service one, and an
+ * instance hosts images only for tokens its operator issued, so minting here
+ * would spend one of the network's daily mints on a refusal.
+ */
+function readImageAuth(apiUrlOverride: string | undefined): { apiUrl: string; apiToken: string } {
+  const { apiUrl, apiToken } = readUploadAuth(apiUrlOverride);
+  if (apiToken === null) {
+    throw new CliError(
+      `No publishing token is stored for ${apiUrl}.\n` +
+        "Images are hosted with a token that instance's operator issued, so this command does not " +
+        `mint one. Ask the operator for a token and save it with: patchpage auth set --api-url ${apiUrl}`
+    );
+  }
+  return { apiUrl, apiToken };
+}
+
+/** One plain-language failure per way an instance refuses an image, cause then next action. */
+function imageUploadFailureMessage(apiUrl: string, response: Response, body: any): string {
+  if (body?.code === "operator_issued_token_required") {
+    return (
+      `${apiUrl} hosts images only for tokens its operator issued, and the one saved here is not.\n` +
+      `Ask the operator for a token and save it with: patchpage auth set --api-url ${apiUrl}`
+    );
+  }
+  if (response.status === 404) {
+    return `${apiUrl} does not host images. Its server may predate image hosting.`;
+  }
+
+  const hint = response.status === 401 || response.status === 403 ? defaultHostHint(apiUrl) : "";
+  return `${body?.error || "Image upload failed."}${hint}`;
 }
 
 /**
@@ -713,6 +827,18 @@ function readHtmlFile(file: string): string {
     throw new CliError(`File does not exist: ${resolvedFile}`);
   }
   return readFileSync(resolvedFile, "utf8");
+}
+
+function readImageFile(resolvedFile: string): Buffer {
+  if (!existsSync(resolvedFile)) {
+    throw new CliError(`File does not exist: ${resolvedFile}`);
+  }
+  // Sized before it is read, so an oversized file is refused rather than loaded.
+  const size = statSync(resolvedFile).size;
+  if (size > MAX_IMAGE_BYTES) {
+    throw new CliError(`Image is ${size} bytes; maximum is ${MAX_IMAGE_BYTES} bytes.`);
+  }
+  return readFileSync(resolvedFile);
 }
 
 function ensureStateDir(): void {

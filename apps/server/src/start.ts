@@ -1,6 +1,6 @@
 import { getServerConfig } from "@patchpage/config";
 import { createPatchPageDb } from "@patchpage/db";
-import { createHtmlStorage } from "@patchpage/storage";
+import { createObjectStorage } from "@patchpage/storage";
 import { createAnalytics } from "./analytics.js";
 import { createApp } from "./app.js";
 
@@ -10,7 +10,7 @@ const db = createPatchPageDb({
   databaseUrl: config.databaseUrl,
   jsonDbFile: config.jsonDbFile
 });
-const storage = createHtmlStorage({
+const storage = createObjectStorage({
   driver: config.storageDriver,
   storageDir: config.storageDir,
   azureStorageAccount: config.azureStorageAccount,

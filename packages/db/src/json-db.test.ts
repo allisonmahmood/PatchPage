@@ -53,6 +53,7 @@ describe("JsonFilePatchPageDb", () => {
 
     const upload = await db.recordUpload({
       intent: "create",
+      contentType: "text/html",
       draftId: "abcdefghijkl",
       versionId: "ver_one",
       accountId: auth!.accountId,
@@ -105,6 +106,7 @@ describe("JsonFilePatchPageDb", () => {
 
     const updated = await migrated.recordUpload({
       intent: "update",
+      contentType: "text/html",
       draftId: LEGACY_DRAFT_ID,
       versionId: "ver_legacy_two",
       accountId: LEGACY_ACCOUNT_ID,
@@ -141,6 +143,7 @@ describe("JsonFilePatchPageDb", () => {
         objectKey: `drafts/${draftId}/versions/${versionId}.html`,
         promise: db.recordUpload({
           intent: "create",
+          contentType: "text/html",
           draftId,
           versionId,
           accountId: auth!.accountId,
@@ -233,6 +236,7 @@ describe("JsonFilePatchPageDb", () => {
           );
           return db.recordUpload({
             intent: "create",
+            contentType: "text/html",
             draftId,
             versionId,
             accountId: "acct_test",
@@ -300,6 +304,7 @@ describe("JsonFilePatchPageDb", () => {
         const firstDb = new StaggeredJsonFilePatchPageDb(filePath);
         const first = firstDb.recordUpload({
           intent: "create",
+          contentType: "text/html",
           draftId: "staggered_first",
           versionId: "staggered_ver_first",
           accountId: "acct_test",
@@ -318,6 +323,7 @@ describe("JsonFilePatchPageDb", () => {
         const secondError = await new StaggeredJsonFilePatchPageDb(aliasedFilePath)
           .recordUpload({
             intent: "create",
+            contentType: "text/html",
             draftId: "staggered_second",
             versionId: "staggered_ver_second",
             accountId: "acct_test",
@@ -377,6 +383,7 @@ describe("JsonFilePatchPageDb", () => {
 
       return db.recordUpload({
         intent: "create",
+        contentType: "text/html",
         draftId,
         versionId,
         accountId: "acct_test",
@@ -425,6 +432,7 @@ describe("JsonFilePatchPageDb", () => {
 
       return db.recordUpload({
         intent: "create",
+        contentType: "text/html",
         draftId,
         versionId,
         accountId: "acct_test",
@@ -515,6 +523,7 @@ describe("JsonFilePatchPageDb", () => {
     for (const draftId of ["draft_to_disable", "draft_to_delete"]) {
       await setupDb.recordUpload({
         intent: "create",
+        contentType: "text/html",
         draftId,
         versionId: `ver_${draftId}`,
         accountId: auth!.accountId,
@@ -828,6 +837,7 @@ describe("JsonFilePatchPageDb", () => {
       const error = await db
         .recordUpload({
           intent: "create",
+          contentType: "text/html",
           draftId: `unsafe_${hazard.name}`,
           versionId: `ver_${hazard.name}`,
           accountId: auth!.accountId,
@@ -877,6 +887,7 @@ describe("JsonFilePatchPageDb", () => {
     const error = await db
       .recordUpload({
         intent: "create",
+        contentType: "text/html",
         draftId: "unsafe_accessor",
         versionId: "ver_unsafe_accessor",
         accountId: "acct_bootstrap",
@@ -955,6 +966,7 @@ describe("JsonFilePatchPageDb", () => {
       error = await new TrackedJsonFilePatchPageDb(filePath)
         .recordUpload({
           intent: "create",
+          contentType: "text/html",
           draftId: "unsafe_before_temp",
           versionId: "ver_unsafe_before_temp",
           accountId: "acct_bootstrap",
@@ -1365,6 +1377,7 @@ describe("JsonFilePatchPageDb", () => {
 
     await writerDb.recordUpload({
       intent: "create",
+      contentType: "text/html",
       draftId: "stable_draft",
       versionId: "ver_stable",
       accountId: auth!.accountId,
@@ -1401,6 +1414,7 @@ describe("JsonFilePatchPageDb", () => {
     try {
       await writerDb.recordUpload({
         intent: "create",
+        contentType: "text/html",
         draftId: "large_draft",
         versionId: "ver_large",
         accountId: auth!.accountId,
