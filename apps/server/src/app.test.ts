@@ -3921,6 +3921,38 @@ describe("image hosting", () => {
     }
   });
 
+  it("draws image uploads from the per-minute buckets pages use", async () => {
+    const hosted = await createClockedApp("image-rate", {
+      config: {
+        ...testConfig(),
+        authenticatedUploadRateLimitPerMinute: 4,
+        draftCreateRateLimitPerMinute: 2
+      }
+    });
+
+    try {
+      // Two creates a minute, and a page has already taken one of them.
+      await publishDraft(hosted.app, "Takes one create");
+      expect((await uploadImage(hosted.app, PNG_BYTES)).statusCode).toBe(201);
+      const overCreateLimit = await uploadImage(hosted.app, PNG_BYTES);
+      expect(overCreateLimit.statusCode).toBe(429);
+      expect(overCreateLimit.json()).toMatchObject({ ok: false, code: "rate_limited" });
+
+      // Four upload attempts a minute per token, counted before the body is
+      // read: the fourth is spent on a body the route would refuse anyway, and
+      // the fifth is turned away without being read at all.
+      const refusedBody = await uploadImage(hosted.app, Buffer.from("not an image"));
+      expect(refusedBody.statusCode).toBe(422);
+      const overUploadLimit = await uploadImage(hosted.app, PNG_BYTES);
+      expect(overUploadLimit.statusCode).toBe(429);
+      expect(overUploadLimit.headers["retry-after"]).toBeDefined();
+
+      expect(await listFiles(hosted.storageDir)).toHaveLength(2);
+    } finally {
+      await hosted.close();
+    }
+  });
+
   it("lets only an image's owner or an admin delete it, and shows it to moderation", async () => {
     const minting = await createMintApp("image-delete");
 
