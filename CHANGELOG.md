@@ -6,6 +6,8 @@ All notable changes to PatchPage are documented in this file. The format is base
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-07
+
 ### Added
 
 - Image hosting. `patchpage upload-image <file>` hosts one PNG, JPEG, GIF, or WebP file of
