@@ -2,7 +2,7 @@
 
 ## Local Mode Without Postgres
 
-The default local mode uses filesystem-backed metadata and filesystem-backed HTML storage:
+The default local mode uses filesystem-backed metadata and filesystem-backed storage for pages and images:
 
 ```sh
 pnpm install

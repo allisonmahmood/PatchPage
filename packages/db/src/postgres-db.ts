@@ -1,5 +1,5 @@
 import pg from "pg";
-import { newInternalId, sha256 } from "@patchpage/core";
+import { newInternalId, PAGE_CONTENT_TYPE, sha256 } from "@patchpage/core";
 import {
   GoPublicFlipPreconditionError,
   pendingMigrationIds,
@@ -62,6 +62,13 @@ const MIGRATION_ADVISORY_LOCK_KEY = 5150324118422001n;
 
 /** A draft's creating token is the one recorded on its first version. */
 const FIRST_VERSION_NUMBER = 1;
+
+/**
+ * The update rule, as a predicate over `$4`, the content type the update
+ * carries: a page, updating a draft that holds a page. Anything else finds no
+ * row, so an image never gains a version.
+ */
+const UPDATABLE_CONTENT_TYPE = `($4 = '${PAGE_CONTENT_TYPE}' AND drafts.content_type = '${PAGE_CONTENT_TYPE}')`;
 
 /**
  * A draft with the token that created it, for the moderation loop. `$2` is the
@@ -301,11 +308,12 @@ export class PostgresPatchPageDb implements PatchPageDb {
               FROM drafts
               WHERE id = $1
                 AND account_id = $2
+                AND ${UPDATABLE_CONTENT_TYPE}
                 AND deleted_at IS NULL
                 AND disabled_at IS NULL
                 AND ${notExpired(3)}
             `,
-            [input.draftId, input.accountId, this.nowIso()]
+            [input.draftId, input.accountId, this.nowIso(), input.contentType]
           )
         : await this.pool.query("SELECT 1 FROM drafts WHERE id = $1", [input.draftId]);
 
@@ -336,12 +344,13 @@ export class PostgresPatchPageDb implements PatchPageDb {
             FROM drafts
             WHERE id = $1
               AND account_id = $2
+              AND ${UPDATABLE_CONTENT_TYPE}
               AND deleted_at IS NULL
               AND disabled_at IS NULL
               AND ${notExpired(3)}
             FOR UPDATE
           `,
-          [input.draftId, input.accountId, this.nowIso()]
+          [input.draftId, input.accountId, this.nowIso(), input.contentType]
         );
         const existingDraft = existingResult.rows[0] || null;
         if (!existingDraft) {
@@ -367,9 +376,9 @@ export class PostgresPatchPageDb implements PatchPageDb {
           `
             INSERT INTO drafts (
               id, account_id, title, visibility, current_version_id, repo_org, repo_name,
-              expires_at
+              expires_at, content_type
             )
-            VALUES ($1, $2, $3, 'unlisted', $4, $5, $6, $7::timestamptz)
+            VALUES ($1, $2, $3, 'unlisted', $4, $5, $6, $7::timestamptz, $8)
             ON CONFLICT (id) DO NOTHING
             RETURNING id
           `,
@@ -380,7 +389,8 @@ export class PostgresPatchPageDb implements PatchPageDb {
             input.versionId,
             repoOrg,
             repoName,
-            expiresAt
+            expiresAt,
+            input.contentType
           ]
         );
         if (!createdDraft.rowCount) {
@@ -992,6 +1002,7 @@ function mapDraft(row: any): DraftRecord {
     id: row.id,
     accountId: row.account_id,
     title: row.title,
+    contentType: row.content_type,
     visibility: row.visibility,
     currentVersionId: row.current_version_id,
     repoOrg: row.repo_org,

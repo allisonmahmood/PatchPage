@@ -1,6 +1,7 @@
 import { ACCEPTABLE_USE_URL } from "@patchpage/config";
+import { PAGE_CONTENT_TYPE } from "@patchpage/core";
 import type { DraftRecord, DraftVersionRecord } from "@patchpage/db";
-import { getDraftPublicUrl, getDraftReportPath, getPreviewImageUrl } from "./public-url.js";
+import { getDraftReportPath, getPreviewImageUrl, getServedDraftUrl } from "./public-url.js";
 
 // Search engines index the home page, not the drafts (those are noindex), so it carries a
 // title and description Bing accepts: about 50–60 and 120–160 characters.
@@ -235,12 +236,11 @@ export function renderDraftReportForm(options: {
 }): string {
   const title = escapeHtml(options.draft.title || "PatchPage Draft");
   const reportPath = escapeHtml(getDraftReportPath(options.draft.id));
-  const draftUrl = escapeHtml(
-    getDraftPublicUrl({ draftId: options.draft.id, publicBaseUrl: options.publicBaseUrl })
-  );
+  const draftUrl = escapeHtml(getServedDraftUrl(options.draft, options.publicBaseUrl));
+  const subject = reportSubject(options.draft);
 
   return htmlPage({
-    title: "Report this page",
+    title: `Report this ${subject}`,
     body: `
       <main class="wrap compact">
         <header class="doc-head">
@@ -248,7 +248,7 @@ export function renderDraftReportForm(options: {
             <span class="brand"><span class="glyph" aria-hidden="true"></span>PatchPage</span>
             <span class="kicker">Report</span>
           </div>
-          <h1>Report this page.</h1>
+          <h1>Report this ${subject}.</h1>
           <p class="lede">You are reporting <strong>${title}</strong> for an operator to review. No account, and nothing to sign in to.</p>
         </header>
 
@@ -267,10 +267,10 @@ export function renderDraftReportForm(options: {
 
         <div class="note note-warn">
           <span class="note-title">What filing this does</span>
-          <p>It stores your report — the page, the time, the address this request came from, and anything you wrote — for a person to read. It does nothing to the page on its own: taking a page down is always an operator's decision, so no number of reports can remove one.</p>
+          <p>It stores your report — the ${subject}, the time, the address this request came from, and anything you wrote — for a person to read. It does nothing to the ${subject} on its own: taking a ${subject} down is always an operator's decision, so no number of reports can remove one.</p>
         </div>
 
-        <p class="foot">Back to <a href="${draftUrl}">the page</a>. Read the <a href="${escapeHtml(ACCEPTABLE_USE_URL)}">acceptable use policy</a>.</p>
+        <p class="foot">Back to <a href="${draftUrl}">the ${subject}</a>. Read the <a href="${escapeHtml(ACCEPTABLE_USE_URL)}">acceptable use policy</a>.</p>
       </main>
     `
   });
@@ -281,9 +281,8 @@ export function renderDraftReportAcknowledgement(options: {
   draft: DraftRecord;
   publicBaseUrl: string;
 }): string {
-  const draftUrl = escapeHtml(
-    getDraftPublicUrl({ draftId: options.draft.id, publicBaseUrl: options.publicBaseUrl })
-  );
+  const draftUrl = escapeHtml(getServedDraftUrl(options.draft, options.publicBaseUrl));
+  const subject = reportSubject(options.draft);
 
   return htmlPage({
     title: "Report received",
@@ -295,13 +294,18 @@ export function renderDraftReportAcknowledgement(options: {
             <span class="kicker">Report received</span>
           </div>
           <h1>Report received.</h1>
-          <p class="lede">Thank you. Your report is stored and an operator will read it. Nothing about the page changes automatically, and there is nothing further for you to do.</p>
+          <p class="lede">Thank you. Your report is stored and an operator will read it. Nothing about the ${subject} changes automatically, and there is nothing further for you to do.</p>
         </header>
 
-        <p class="foot">Back to <a href="${draftUrl}">the page</a>. Read the <a href="${escapeHtml(ACCEPTABLE_USE_URL)}">acceptable use policy</a>.</p>
+        <p class="foot">Back to <a href="${draftUrl}">the ${subject}</a>. Read the <a href="${escapeHtml(ACCEPTABLE_USE_URL)}">acceptable use policy</a>.</p>
       </main>
     `
   });
+}
+
+/** What a report page calls the thing being reported. A draft is one or the other. */
+function reportSubject(draft: DraftRecord): "page" | "image" {
+  return draft.contentType === PAGE_CONTENT_TYPE ? "page" : "image";
 }
 
 export function renderNotFound(): string {

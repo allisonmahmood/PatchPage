@@ -1,4 +1,4 @@
-import type { DraftVisibility, UploadMetadata } from "@patchpage/core";
+import type { DraftContentType, DraftVisibility, UploadMetadata } from "@patchpage/core";
 import type { SchemaMigration } from "./migrations.js";
 
 export interface ApiTokenAuth {
@@ -20,6 +20,13 @@ export interface DraftRecord {
   id: string;
   accountId: string;
   title: string;
+  /**
+   * What this draft's content is: a page, or an image in one of the hosted
+   * formats. Fixed when the draft is created — an update never changes it —
+   * and the one thing that separates an image from a page. Every guardrail
+   * keyed on the draft row applies to both without knowing which it has.
+   */
+  contentType: DraftContentType;
   visibility: DraftVisibility;
   currentVersionId: string | null;
   repoOrg: string | null;
@@ -278,6 +285,14 @@ export interface UploadTargetInput {
   intent: "create" | "update";
   draftId: string;
   accountId: string;
+  /**
+   * What is being uploaded. A create stores it on the draft. An update is for
+   * a page and nothing else: it must carry a page and name a draft that holds
+   * one, so an image is as unavailable to it as a draft that does not exist.
+   * That is what makes an image immutable — nothing on this port can add a
+   * version to one.
+   */
+  contentType: DraftContentType;
 }
 
 export interface RecordUploadInput extends UploadTargetInput {

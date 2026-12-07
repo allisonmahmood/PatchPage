@@ -1,5 +1,5 @@
 import type { IncomingMessage } from "node:http";
-import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import Fastify from "fastify";
 import { ACCEPTABLE_USE_URL } from "@patchpage/config";
 import type { ServerConfig } from "@patchpage/config";
@@ -12,20 +12,25 @@ import type {
   RecordUploadInput,
   RecordUploadResult
 } from "@patchpage/db";
-import type { HtmlStorage } from "@patchpage/storage";
+import type { ObjectStorage } from "@patchpage/storage";
 import {
   contentHash,
+  IMAGE_FORMATS,
+  imageFormatForExtension,
   isDraftId,
+  MAX_IMAGE_BYTES,
   newDraftId,
   newInternalId,
+  PAGE_CONTENT_TYPE,
   randomToken,
-  validateHtml
+  validateHtml,
+  validateImage
 } from "@patchpage/core";
-import type { UploadMetadata } from "@patchpage/core";
+import type { ImageFormat, UploadMetadata } from "@patchpage/core";
 import { DisabledAnalytics, type Analytics } from "./analytics.js";
 import { createExpirySweep, type ExpirySweepResult } from "./expiry-sweep.js";
 import { FAVICON_SVG, ICON_PNG } from "./icon.js";
-import { getDraftPublicUrl } from "./public-url.js";
+import { getDraftPublicUrl, getImagePublicUrl } from "./public-url.js";
 import {
   createRateLimiters,
   type FixedWindowRateLimiter,
@@ -42,6 +47,8 @@ import {
   DRAFT_CONTENT_SECURITY_POLICY,
   DRAFT_ROBOTS_TAG,
   ICON_CACHE_CONTROL,
+  IMAGE_CACHE_CONTROL,
+  IMAGE_CONTENT_SECURITY_POLICY,
   NO_REFERRER_POLICY,
   NO_STORE_CACHE_CONTROL,
   REPORT_PAGE_CONTENT_SECURITY_POLICY,
@@ -51,7 +58,7 @@ import {
 export interface CreateAppOptions {
   config: ServerConfig;
   db: PatchPageDb;
-  storage: HtmlStorage;
+  storage: ObjectStorage;
   clock?: () => number;
   /**
    * Where business events are reported. Left out, the app reports nothing —
@@ -102,6 +109,8 @@ export type AuthorizationCredential =
 
 interface ProtectedApiHookOptions {
   uploadLimiter?: FixedWindowRateLimiter;
+  /** Refuse a self-service token. See `operatorIssuedOnly` on the target policy. */
+  operatorIssuedOnly?: boolean;
 }
 
 type ApiPolicyScope = "admin" | "upload";
@@ -112,6 +121,12 @@ type ApiRequestTargetPolicy =
       protected: true;
       requiredScope?: ApiPolicyScope;
       uploadLimit?: boolean;
+      /**
+       * Admits only a token the operator issued, refusing one that came from a
+       * self-service mint. Keyed on the principal's provenance mark, which is
+       * what that mark is for. Checked before the body is read, like the scope.
+       */
+      operatorIssuedOnly?: boolean;
     };
 
 /**
@@ -130,6 +145,9 @@ const REPORT_FORM_BODY_LIMIT_BYTES = 8 * 1024;
  * It is the service's other unauthenticated write, alongside the report path.
  */
 const SELF_SERVICE_MINT_PATH = "/api/tokens/self-service";
+
+/** How a stored page describes itself to the object store. Pages are always UTF-8. */
+const STORED_PAGE_CONTENT_TYPE = "text/html; charset=utf-8";
 
 const FASTIFY_DEFAULT_MAX_PARAM_LENGTH = 100;
 /**
@@ -392,24 +410,11 @@ export function createApp(options: CreateAppOptions): FastifyInstance {
 
       // Only creates are quota-bearing. An update rewrites a draft the token
       // already holds, so it costs nothing against either ceiling.
-      if (requestedDraftId === null) {
-        // The per-minute bucket is consumed before the quota is counted, so a
-        // client parked at the quota is throttled instead of being free to
-        // re-count the database at the higher upload-limit rate. The cost is
-        // that such a client sees 403 flip to 429 once its bucket empties.
-        const createAttempt = rateLimiters.draftCreate.consume(auth.id);
-        if (!createAttempt.allowed) {
-          sendRateLimited(reply, createAttempt);
-          return reply;
-        }
-
-        // Recounted from the database every time, so the ceiling outlives a
-        // restart. Concurrent creates can overshoot it by at most the burst the
-        // per-minute limiter above allows through.
-        const liveDrafts = await options.db.countLiveDraftsByCreatorApiToken(auth.id);
-        if (liveDrafts >= options.config.liveDraftsPerToken) {
-          return sendLiveDraftQuotaExceeded(reply, options.config.liveDraftsPerToken);
-        }
+      if (
+        requestedDraftId === null &&
+        !(await admitDraftCreate(options, rateLimiters.draftCreate, auth, reply))
+      ) {
+        return reply;
       }
 
       const draftId = requestedDraftId || newDraftId();
@@ -421,6 +426,7 @@ export function createApp(options: CreateAppOptions): FastifyInstance {
 
       const uploadInput: RecordUploadInput = {
         intent: requestedDraftId ? "update" : "create",
+        contentType: PAGE_CONTENT_TYPE,
         draftId,
         versionId,
         accountId: auth.accountId,
@@ -435,22 +441,13 @@ export function createApp(options: CreateAppOptions): FastifyInstance {
         userAgent: request.headers["user-agent"] || null
       };
 
-      await options.db.assertUploadTarget(uploadInput);
-      await options.storage.putHtmlObject(objectKey, html);
-
-      let upload: RecordUploadResult;
-      try {
-        upload = await options.db.recordUpload(uploadInput);
-      } catch (error) {
-        if (!isUploadTargetError(error)) throw error;
-        try {
-          await options.storage.deleteHtmlObject(objectKey);
-        } catch (cleanupError) {
-          app.log.error(cleanupError);
-          throw new Error("Upload cleanup failed.", { cause: cleanupError });
-        }
-        throw error;
-      }
+      const upload = await storeUpload(
+        options,
+        app.log,
+        uploadInput,
+        Buffer.from(html, "utf8"),
+        STORED_PAGE_CONTENT_TYPE
+      );
 
       const publicUrl = getDraftPublicUrl({
         draftId,
@@ -478,6 +475,129 @@ export function createApp(options: CreateAppOptions): FastifyInstance {
       });
     }
   );
+
+  // Image upload, in its own scope so its body handling belongs to it alone.
+  // The body is the image itself, raw: this scope reads image bytes and nothing
+  // else, so a JSON body here is as unsupported as it would be anywhere a
+  // route takes no JSON.
+  app.register(async (imageScope) => {
+    imageScope.removeAllContentTypeParsers();
+    imageScope.addContentTypeParser(
+      IMAGE_FORMATS.map((format) => format.contentType),
+      { parseAs: "buffer" },
+      (_request, body, done) => done(null, body)
+    );
+
+    imageScope.post(
+      "/api/images",
+      {
+        // An image is larger than any other body this server reads, so the
+        // limit is the route's own rather than the instance's.
+        bodyLimit: MAX_IMAGE_BYTES,
+        onRequest: protectedApi("upload", {
+          uploadLimiter: rateLimiters.authenticatedUpload,
+          operatorIssuedOnly: true
+        })
+      },
+      async (request, reply) => {
+        const auth = authenticatedRequest(request);
+
+        if (!Buffer.isBuffer(request.body)) {
+          return reply.status(400).send({ ok: false, error: "Missing image." });
+        }
+        const bytes = request.body;
+
+        // The type the client declared only chose the parser. What the bytes
+        // open with decides the stored content type and the URL's extension.
+        const validation = validateImage(bytes);
+        if (!validation.ok) {
+          return reply.status(422).send({ ok: false, error: validation.error });
+        }
+        const { format } = validation;
+
+        // An image is a draft, so it is admitted the way any new draft is: one
+        // per-minute bucket and one live-draft quota, shared with pages.
+        if (!(await admitDraftCreate(options, rateLimiters.draftCreate, auth, reply))) {
+          return reply;
+        }
+
+        const draftId = newDraftId();
+        const versionId = newInternalId("ver");
+        const filename = cleanText((request.query as { filename?: unknown }).filename);
+
+        const uploadInput: RecordUploadInput = {
+          intent: "create",
+          contentType: format.contentType,
+          draftId,
+          versionId,
+          accountId: auth.accountId,
+          apiTokenId: auth.id,
+          title: filename || "Untitled image",
+          objectKey: `drafts/${draftId}/versions/${versionId}.${format.extension}`,
+          contentHash: contentHash(bytes),
+          fileSize: bytes.byteLength,
+          filename,
+          metadata: {},
+          sourceIp: request.ip || null,
+          userAgent: request.headers["user-agent"] || null
+        };
+
+        const upload = await storeUpload(options, app.log, uploadInput, bytes, format.contentType);
+
+        // The same event a new page reports, told apart by its content type.
+        analytics.capture({
+          name: "draft.created",
+          principalId: auth.accountId,
+          properties: {
+            draftId: upload.draftId,
+            apiTokenId: auth.id,
+            versionNumber: upload.versionNumber,
+            contentType: format.contentType,
+            imageBytes: uploadInput.fileSize
+          }
+        });
+
+        return reply.status(201).send({
+          ok: true,
+          id: upload.draftId,
+          url: getImagePublicUrl({
+            draftId: upload.draftId,
+            format,
+            publicBaseUrl: options.config.publicBaseUrl
+          }),
+          contentType: format.contentType,
+          fileSize: uploadInput.fileSize
+        });
+      }
+    );
+  });
+
+  // Deletes an image and never a page. The generic draft delete below takes
+  // either, so this is the one `delete-image` calls: handed a page's ID by
+  // mistake, it refuses instead of deleting the page.
+  app.delete("/api/images/:imageId", { onRequest: protectedApi() }, async (request, reply) => {
+    const auth = authenticatedRequest(request);
+    const imageId = (request.params as { imageId: string }).imageId;
+
+    // Read, then delete. A draft's content type is fixed at creation, so the
+    // answer cannot change between the two; ownership is still the delete's
+    // own check, and every refusal reads the same.
+    const draft = isDraftId(imageId) ? await options.db.findDraftForModeration(imageId) : null;
+    const deleted =
+      draft !== null &&
+      draft.contentType !== PAGE_CONTENT_TYPE &&
+      (await options.db.deleteDraft(imageId, auth.accountId, {
+        canModerateAnyPrincipal: hasScope(auth, "admin")
+      }));
+    if (!deleted) return reply.status(404).send({ ok: false, error: "Image not found." });
+
+    analytics.capture({
+      name: "draft.deleted",
+      principalId: auth.accountId,
+      properties: { draftId: imageId, admin: hasScope(auth, "admin") }
+    });
+    return { ok: true };
+  });
 
   app.post(
     "/api/drafts/:draftId/disable",
@@ -553,6 +673,17 @@ export function createApp(options: CreateAppOptions): FastifyInstance {
   app.get("/d/:draftId/v/:versionNumber", async (request, reply) => {
     const params = request.params as { draftId: string; versionNumber: string };
     return renderDraft(options, params.draftId, Number(params.versionNumber), reply);
+  });
+
+  // An image answers GET and HEAD from one handler. HEAD is registered here
+  // rather than derived from GET: the derived route reports a zero
+  // `Content-Length` when its handler sends no body, and a fetcher that checks
+  // a link before downloading it reads that as an empty image.
+  app.route({
+    method: ["GET", "HEAD"],
+    url: "/i/:file",
+    exposeHeadRoute: false,
+    handler: (request, reply) => serveImage(options, request, reply)
   });
 
   // The report path, in its own encapsulated scope so its form-body parser
@@ -730,6 +861,135 @@ function selfServiceTokenName(now: number): string {
   return `Self-service token ${new Date(now).toISOString().slice(0, 10)}`;
 }
 
+/**
+ * Decides whether this token may create one more draft, answering the refusal
+ * itself when it may not. Every create goes through here, page or image, so
+ * both draw on the same per-minute bucket and the same live-draft quota.
+ */
+async function admitDraftCreate(
+  options: CreateAppOptions,
+  createLimiter: FixedWindowRateLimiter,
+  auth: ApiTokenAuth,
+  reply: FastifyReply
+): Promise<boolean> {
+  // The per-minute bucket is consumed before the quota is counted, so a
+  // client parked at the quota is throttled instead of being free to
+  // re-count the database at the higher upload-limit rate. The cost is
+  // that such a client sees 403 flip to 429 once its bucket empties.
+  const createAttempt = createLimiter.consume(auth.id);
+  if (!createAttempt.allowed) {
+    sendRateLimited(reply, createAttempt);
+    return false;
+  }
+
+  // Recounted from the database every time, so the ceiling outlives a
+  // restart. Concurrent creates can overshoot it by at most the burst the
+  // per-minute limiter above allows through.
+  const liveDrafts = await options.db.countLiveDraftsByCreatorApiToken(auth.id);
+  if (liveDrafts >= options.config.liveDraftsPerToken) {
+    sendLiveDraftQuotaExceeded(reply, options.config.liveDraftsPerToken);
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Stores an upload's content and records it, in that order, so a recorded
+ * version always has its content behind it. When the record is refused because
+ * the target moved between the preflight and the write, the object just stored
+ * is taken back out rather than left with nothing pointing at it.
+ */
+async function storeUpload(
+  options: CreateAppOptions,
+  log: FastifyBaseLogger,
+  input: RecordUploadInput,
+  body: Uint8Array,
+  storedContentType: string
+): Promise<RecordUploadResult> {
+  await options.db.assertUploadTarget(input);
+  await options.storage.putObject(input.objectKey, body, storedContentType);
+
+  try {
+    return await options.db.recordUpload(input);
+  } catch (error) {
+    if (!isUploadTargetError(error)) throw error;
+    try {
+      await options.storage.deleteObject(input.objectKey);
+    } catch (cleanupError) {
+      log.error(cleanupError);
+      throw new Error("Upload cleanup failed.", { cause: cleanupError });
+    }
+    throw error;
+  }
+}
+
+/**
+ * The one version an image has. Serving names it outright rather than
+ * following the draft's current version, so what an image URL returns is fixed
+ * by the read as well as by the write: a row some other writer appended — a
+ * server from before images existed, during a deploy — is never what is served.
+ */
+const IMAGE_VERSION_NUMBER = 1;
+
+/**
+ * Serves an image as the bytes it was uploaded as, under the serving
+ * guarantees a page gets: no cookie, no auth, no redirect, any client.
+ *
+ * A GET is a visit and tops the retention clock up exactly as a page's does. A
+ * HEAD is answered from the database row alone, so it neither reads the stored
+ * image nor counts as one.
+ */
+async function serveImage(
+  options: CreateAppOptions,
+  request: FastifyRequest,
+  reply: FastifyReply
+): Promise<FastifyReply> {
+  const requested = parseImageFile((request.params as { file: string }).file);
+  const { draft, version } = requested
+    ? await options.db.findDraftVersion(requested.draftId, IMAGE_VERSION_NUMBER)
+    : { draft: null, version: null };
+
+  // The extension is part of the address: an image answers at the one URL its
+  // format gives it, and a page never answers here at all.
+  if (!requested || !draft || !version || draft.contentType !== requested.format.contentType) {
+    return sendDraftNotFound(reply);
+  }
+
+  // Read before the image's headers are set. A read that fails then answers
+  // as an ordinary uncached error, not as something cached for a year under an
+  // image's content type.
+  const bytes =
+    request.method === "HEAD" ? null : await options.storage.getObject(version.objectKey);
+
+  reply.header("X-Robots-Tag", DRAFT_ROBOTS_TAG);
+  reply.header("Content-Security-Policy", IMAGE_CONTENT_SECURITY_POLICY);
+  reply.header("Cache-Control", IMAGE_CACHE_CONTROL);
+  reply.type(requested.format.contentType);
+
+  if (bytes === null) {
+    return reply.header("Content-Length", String(version.fileSize)).send();
+  }
+
+  // Best-effort, for the reason a page's top-up is: a failed clock write must
+  // not cost the reader an image that is already in hand.
+  try {
+    await options.db.recordDraftVisit(draft.id);
+  } catch (error) {
+    reply.log.warn({ err: error, draftId: draft.id }, "Draft visit top-up failed.");
+  }
+  return reply.send(bytes);
+}
+
+/** Splits `<draftId>.<extension>` into the draft and the format the URL names. */
+function parseImageFile(file: string): { draftId: string; format: ImageFormat } | null {
+  const separator = file.indexOf(".");
+  if (separator < 0) return null;
+
+  const draftId = file.slice(0, separator);
+  const format = imageFormatForExtension(file.slice(separator + 1));
+  return isDraftId(draftId) && format ? { draftId, format } : null;
+}
+
 async function renderDraft(
   options: CreateAppOptions,
   draftId: string,
@@ -740,11 +1000,12 @@ async function renderDraft(
   reply.header("Referrer-Policy", NO_REFERRER_POLICY);
 
   const { draft, version } = await options.db.findDraftVersion(draftId, versionNumber);
-  if (!draft || !version) {
+  // An image is a draft too, and it is not a page: it has no page URL.
+  if (!draft || !version || draft.contentType !== PAGE_CONTENT_TYPE) {
     return reply.status(404).type("text/html").send(renderNotFound());
   }
 
-  const html = await options.storage.getHtmlObject(version.objectKey);
+  const html = (await options.storage.getObject(version.objectKey)).toString("utf8");
   // The page is real and already fetched, so this is a visit — the thing that
   // keeps a draft people still visit from ageing out. The database decides
   // whether the clock actually moves and writes nothing when it does not.
@@ -862,6 +1123,11 @@ function protectedApiPrefixGuard(
       markPreBodyAuthorizedScope(request, targetPolicy.requiredScope);
     }
 
+    if (targetPolicy.operatorIssuedOnly && authState.auth.selfService) {
+      sendOperatorIssuedTokenRequired(reply);
+      return;
+    }
+
     if (targetPolicy.uploadLimit) {
       const uploadAttempt = authenticatedUploadLimiter.consume(authState.auth.id);
       request.preBodyUploadLimiterConsumed = true;
@@ -890,6 +1156,11 @@ function protectedApiRouteHook(requiredScope: string | undefined, options: Prote
       requiredScope && request.preBodyAuthorizedScopes?.has(requiredScope);
     if (requiredScope && !scopeAlreadyChecked && !hasScope(auth, requiredScope)) {
       reply.status(403).send({ ok: false, error: "API token does not have the required scope." });
+      return;
+    }
+
+    if (options.operatorIssuedOnly && auth.selfService) {
+      sendOperatorIssuedTokenRequired(reply);
       return;
     }
 
@@ -1009,6 +1280,18 @@ function classifyApiRequestTargetPolicy(requestTarget: string): ApiRequestTarget
       uploadLimit: true
     };
   }
+  // Image upload takes what a page upload takes and one thing more: the token
+  // must be one the operator issued. A self-service token is handed to anyone
+  // who asks, and an image URL is something to hotlink, so this instance does
+  // not host images for strangers.
+  if (pathname === "/api/images") {
+    return {
+      protected: true,
+      requiredScope: "upload",
+      uploadLimit: true,
+      operatorIssuedOnly: true
+    };
+  }
   // The one API route that admits a request with no credential at all. It is
   // how a caller gets its first token, so requiring one would be circular; the
   // mint's own guardrails — the enabled flag, the per-address rate limit, and
@@ -1062,6 +1345,14 @@ function sendRateLimited(reply: FastifyReply, decision: RateLimitDecision): void
   });
 }
 
+function sendOperatorIssuedTokenRequired(reply: FastifyReply): void {
+  reply.status(403).send({
+    ok: false,
+    error: "This instance accepts images only from a token its operator issued.",
+    code: "operator_issued_token_required"
+  });
+}
+
 // "Draft quota", not "draft limit": the glossary reserves limit-shaped wording
 // for the per-minute create limit, which is a different rejection.
 function sendLiveDraftQuotaExceeded(reply: FastifyReply, quota: number): FastifyReply {
@@ -1087,6 +1378,8 @@ function moderationDraftView(draft: ModeratedDraftRecord): Record<string, unknow
     principalId: draft.accountId,
     createdByApiTokenId: draft.createdByApiTokenId,
     title: draft.title,
+    // Tells an image from a page, and so which URL the operator is looking at.
+    contentType: draft.contentType,
     createdAt: draft.createdAt,
     updatedAt: draft.updatedAt,
     expiresAt: draft.expiresAt,

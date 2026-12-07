@@ -1526,6 +1526,227 @@ describe("auto-mint on first upload", () => {
   });
 });
 
+describe("patchpage upload-image", () => {
+  it("sends the image's bytes as the format they are and prints where it is hosted", async () => {
+    const stateDir = makeStateDir();
+    // Named for a format it is not: the bytes decide, not the name.
+    const imagePath = path.join(stateDir, "team shot.jpg");
+    writeFileSync(imagePath, PNG_BYTES);
+    const server = await startImageServer(hostsImage("mnopqrstuvwx"));
+
+    try {
+      const result = await runCliAsync(
+        ["upload-image", imagePath, "--api-url", server.apiUrl],
+        { PATCHPAGE_API_TOKEN: OPERATOR_TOKEN },
+        stateDir
+      );
+
+      expect(result.status).toBe(0);
+      expect(result.stderr).toBe("");
+      expect(result.stdout).toBe(
+        "Uploaded image\n" +
+          "URL: http://example.test/i/mnopqrstuvwx.png\n" +
+          "Image ID: mnopqrstuvwx\n"
+      );
+
+      expect(server.requests).toHaveLength(1);
+      const request = server.requests[0];
+      expect(request).toMatchObject({
+        method: "POST",
+        url: "/api/images?filename=team%20shot.jpg",
+        authorization: `Bearer ${OPERATOR_TOKEN}`,
+        contentType: "image/png"
+      });
+      expect(request?.body.equals(PNG_BYTES)).toBe(true);
+
+      // An image is not a file the CLI republishes, so the draft cache stays out of it.
+      expect(existsSync(path.join(stateDir, "drafts.json"))).toBe(false);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("prints only the image's ID and URL under --json", async () => {
+    const stateDir = makeStateDir();
+    const imagePath = path.join(stateDir, "shot.png");
+    writeFileSync(imagePath, PNG_BYTES);
+    const server = await startImageServer(hostsImage("mnopqrstuvwx"));
+
+    try {
+      const result = await runCliAsync(
+        ["upload-image", imagePath, "--json", "--api-url", server.apiUrl],
+        { PATCHPAGE_API_TOKEN: OPERATOR_TOKEN },
+        stateDir
+      );
+
+      expect(result.status).toBe(0);
+      expect(result.stderr).toBe("");
+      expect(JSON.parse(result.stdout)).toEqual({
+        id: "mnopqrstuvwx",
+        url: "http://example.test/i/mnopqrstuvwx.png"
+      });
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("never mints a token: with none stored it stops before the network", async () => {
+    const stateDir = makeStateDir();
+    const imagePath = path.join(stateDir, "shot.png");
+    writeFileSync(imagePath, PNG_BYTES);
+    const server = await startImageServer(hostsImage("mnopqrstuvwx"));
+
+    try {
+      const result = await runCliAsync(
+        ["upload-image", imagePath, "--api-url", server.apiUrl],
+        {},
+        stateDir
+      );
+
+      expect(result.status).toBe(1);
+      expect(result.stdout).toBe("");
+      expect(result.stderr).toBe(
+        `No publishing token is stored for ${server.apiUrl}.\n` +
+          "Images are hosted with a token that instance's operator issued, so this command does " +
+          "not mint one. Ask the operator for a token and save it with: " +
+          `patchpage auth set --api-url ${server.apiUrl}\n`
+      );
+      // Not the mint route, and not the image route either.
+      expect(server.requests).toEqual([]);
+      expect(existsSync(path.join(stateDir, "credentials.json"))).toBe(false);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("refuses a file it cannot host before the network", async () => {
+    const stateDir = makeStateDir();
+    const notAnImage = path.join(stateDir, "page.png");
+    writeFileSync(notAnImage, "<!doctype html><title>Not an image</title>");
+    const tooLarge = path.join(stateDir, "huge.png");
+    writeFileSync(tooLarge, Buffer.concat([PNG_BYTES, Buffer.alloc(5 * 1024 * 1024)]));
+    const missing = path.join(stateDir, "missing.png");
+    const server = await startImageServer(hostsImage("mnopqrstuvwx"));
+
+    try {
+      const refusals: [file: string, stderr: string][] = [
+        [notAnImage, "Not an image PatchPage hosts. Accepted formats: PNG, JPEG, GIF, WebP.\n"],
+        [
+          tooLarge,
+          `Image is ${5 * 1024 * 1024 + PNG_BYTES.byteLength} bytes; maximum is 5242880 bytes.\n`
+        ],
+        [missing, `File does not exist: ${missing}\n`]
+      ];
+
+      for (const [file, stderr] of refusals) {
+        const result = await runCliAsync(
+          ["upload-image", file, "--api-url", server.apiUrl],
+          { PATCHPAGE_API_TOKEN: OPERATOR_TOKEN },
+          stateDir
+        );
+        expect(result.status).toBe(1);
+        expect(result.stdout).toBe("");
+        expect(result.stderr).toBe(stderr);
+      }
+      expect(server.requests).toEqual([]);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("explains an instance that hosts images only for tokens its operator issued", async () => {
+    const stateDir = makeStateDir();
+    const imagePath = path.join(stateDir, "shot.png");
+    writeFileSync(imagePath, PNG_BYTES);
+    const server = await startImageServer(() => ({
+      status: 403,
+      body: {
+        ok: false,
+        error: "This instance accepts images only from a token its operator issued.",
+        code: "operator_issued_token_required"
+      }
+    }));
+
+    try {
+      const result = await runCliAsync(
+        ["upload-image", imagePath, "--api-url", server.apiUrl],
+        { PATCHPAGE_API_TOKEN: MINTED_TOKEN },
+        stateDir
+      );
+
+      expect(result.status).toBe(1);
+      expect(result.stdout).toBe("");
+      expect(result.stderr).toBe(
+        `${server.apiUrl} hosts images only for tokens its operator issued, and the one saved ` +
+          "here is not.\n" +
+          `Ask the operator for a token and save it with: patchpage auth set --api-url ${server.apiUrl}\n`
+      );
+      // Refused once, and that is the end of it: no retry, no mint.
+      expect(server.requests).toHaveLength(1);
+    } finally {
+      await server.close();
+    }
+  });
+});
+
+describe("patchpage delete-image", () => {
+  it("deletes the image an ID names on the resolved instance", async () => {
+    const server = await startImageServer(() => ({ status: 200, body: { ok: true } }));
+
+    try {
+      const result = await runCliAsync(["delete-image", "mnopqrstuvwx", "--api-url", server.apiUrl], {
+        PATCHPAGE_API_TOKEN: OPERATOR_TOKEN
+      });
+
+      expect(result.status).toBe(0);
+      expect(result.stderr).toBe("");
+      expect(result.stdout).toBe("Deleted image mnopqrstuvwx\n");
+      expect(server.requests).toHaveLength(1);
+      expect(server.requests[0]).toMatchObject({
+        method: "DELETE",
+        url: "/api/images/mnopqrstuvwx",
+        authorization: `Bearer ${OPERATOR_TOKEN}`
+      });
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("stops on anything but an image ID, and reports an image that is not there", async () => {
+    const server = await startImageServer(() => ({
+      status: 404,
+      body: { ok: false, error: "Image not found." }
+    }));
+
+    try {
+      // A URL names a host as well as an image, and this command never takes
+      // its instance from an argument, so it asks for the ID instead.
+      for (const notAnId of ["not-an-id", "http://example.test/i/mnopqrstuvwx.png"]) {
+        const malformed = await runCliAsync(["delete-image", notAnId, "--api-url", server.apiUrl], {
+          PATCHPAGE_API_TOKEN: OPERATOR_TOKEN
+        });
+        expect(malformed.status).toBe(1);
+        expect(malformed.stderr).toBe(
+          "Not an image ID. Pass the ID that upload-image printed, not the image's URL.\n"
+        );
+      }
+      expect(server.requests).toEqual([]);
+
+      const absent = await runCliAsync(["delete-image", "mnopqrstuvwx", "--api-url", server.apiUrl], {
+        PATCHPAGE_API_TOKEN: OPERATOR_TOKEN
+      });
+      expect(absent.status).toBe(1);
+      expect(absent.stdout).toBe("");
+      expect(absent.stderr).toBe(
+        `No image mnopqrstuvwx to delete on ${server.apiUrl}. ` +
+          "It may already be gone, or belong to another token.\n"
+      );
+    } finally {
+      await server.close();
+    }
+  });
+});
+
 describe("host-keyed local state", () => {
   it("saves auth set credentials under the resolved instance and merges other instances", () => {
     const stateDir = makeStateDir();
@@ -2401,6 +2622,71 @@ async function startUploadServer(
         server.close((error) => (error ? reject(error) : resolve()))
       )
   };
+}
+
+/** A PNG signature with bytes after it that no text encoding would survive. */
+const PNG_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff, 0xfe]);
+const OPERATOR_TOKEN = "pp_operator_issued_key";
+
+/** What an image route saw, body kept as the bytes that arrived. */
+interface ImageRequest {
+  method: string | undefined;
+  url: string | undefined;
+  authorization: string | undefined;
+  contentType: string | undefined;
+  body: Buffer;
+}
+
+/**
+ * A loopback instance for the image routes. It records every request it gets,
+ * whatever the path, so a test can assert that nothing reached it at all.
+ */
+async function startImageServer(respond: (request: ImageRequest) => UploadResponse) {
+  const requests: ImageRequest[] = [];
+  const server = createServer(async (incoming, response) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of incoming) chunks.push(chunk as Buffer);
+
+    const request: ImageRequest = {
+      method: incoming.method,
+      url: incoming.url,
+      authorization: incoming.headers.authorization,
+      contentType: incoming.headers["content-type"],
+      body: Buffer.concat(chunks)
+    };
+    requests.push(request);
+    const { status, body } = respond(request);
+
+    response.statusCode = status;
+    response.setHeader("Content-Type", "application/json");
+    response.end(JSON.stringify(body));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Expected a TCP test server");
+
+  return {
+    apiUrl: `http://127.0.0.1:${address.port}`,
+    requests,
+    close: () =>
+      new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve()))
+      )
+  };
+}
+
+/** The 201 an instance answers a hosted PNG with. */
+function hostsImage(imageId: string) {
+  return (): UploadResponse => ({
+    status: 201,
+    body: {
+      ok: true,
+      id: imageId,
+      url: `http://example.test/i/${imageId}.png`,
+      contentType: "image/png",
+      fileSize: PNG_BYTES.byteLength
+    }
+  });
 }
 
 /** The pinned 201: plaintext exactly once, alongside the AUP URL constant. */

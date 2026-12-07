@@ -1,25 +1,26 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { HtmlStorage } from "./types.js";
+import type { ObjectStorage } from "./types.js";
 
-export class FileSystemHtmlStorage implements HtmlStorage {
+export class FileSystemObjectStorage implements ObjectStorage {
   readonly rootDir: string;
 
   constructor(rootDir: string) {
     this.rootDir = path.resolve(rootDir);
   }
 
-  async putHtmlObject(key: string, html: string): Promise<void> {
+  // A file carries no content type, so the one the port is handed is dropped.
+  async putObject(key: string, body: Uint8Array): Promise<void> {
     const filePath = this.resolveKey(key);
     await mkdir(path.dirname(filePath), { recursive: true });
-    await writeFile(filePath, html, "utf8");
+    await writeFile(filePath, body);
   }
 
-  async getHtmlObject(key: string): Promise<string> {
-    return readFile(this.resolveKey(key), "utf8");
+  async getObject(key: string): Promise<Buffer> {
+    return readFile(this.resolveKey(key));
   }
 
-  async deleteHtmlObject(key: string): Promise<void> {
+  async deleteObject(key: string): Promise<void> {
     await rm(this.resolveKey(key), { force: true });
   }
 

@@ -6,6 +6,18 @@ All notable changes to PatchPage are documented in this file. The format is base
 
 ## [Unreleased]
 
+### Added
+
+- Image hosting. `patchpage upload-image <file>` hosts one PNG, JPEG, GIF, or WebP file of
+  up to 5 MiB and prints a URL, `/i/<id>.<ext>`, that returns its raw bytes to any client;
+  `--json` prints `{"id", "url"}`. `patchpage delete-image <id>` removes one. The server
+  gains `POST /api/images`, `DELETE /api/images/:id`, and `GET`/`HEAD /i/<id>.<ext>`.
+  An image is a draft: it counts against the draft quota, expires on the same 90-day clock
+  with fetches topping it up, and is reported and moderated like a page. It cannot be
+  updated, so its URL is cached as immutable. Images are hosted only for tokens the
+  instance's operator issued; a self-service publishing key is refused. Self-hosters pick
+  up a database migration, `0007_drafts_content_type`, on the next `pnpm db:migrate`.
+
 ### Fixed
 
 - The home page has a descriptive title and a meta description. Bing Webmaster Tools

@@ -25,7 +25,7 @@ The job that carries draft expiry out: it takes every draft whose clock has run 
 _Avoid_: cleanup job, garbage collection, reaper, purge
 
 **Visit**:
-One successful serving of a draft page, at either its latest or a version URL. A visit is the only thing besides an upload that moves a retention clock, and it only ever moves it forward: with less than the visit-extension window left it tops the draft up to exactly that window, and otherwise changes nothing at all. A visit never brings back a draft that has already expired.
+One successful serving of a draft — a page at either its latest or a version URL, or an image at its URL. An image's `HEAD` is answered from its record without serving it, so it is not one. A visit is the only thing besides an upload that moves a retention clock, and it only ever moves it forward: with less than the visit-extension window left it tops the draft up to exactly that window, and otherwise changes nothing at all. A visit never brings back a draft that has already expired.
 _Avoid_: view, hit, page load (a visit is a serving that succeeded, not a request that arrived)
 
 **Live draft**:
@@ -44,6 +44,10 @@ _Avoid_: mint limit (ambiguous with the per-minute mint rate), signup limit
 The ceiling on live drafts one token may hold at once. Counted from the database on every create, so it survives a restart — unlike the per-minute create limit, which is in-memory and may reset. Per token, not per account, and uniform: no exemption for admin tokens.
 _Avoid_: draft limit (ambiguous with the per-minute create limit), storage quota (this counts drafts, not bytes)
 
+**Image**:
+A draft whose content is one image file rather than a page, served as its raw bytes at its own URL. Immutable — it has exactly one version and can never be updated, which is what lets its URL be cached like a version URL. Hosted only for an operator-issued token: a self-service token is refused, on every instance. In every other respect an ordinary draft — the same draft quota, retention clock, expiry sweep, pin, report path, revocation, and moderation, none of which knows whether it is holding a page or an image.
+_Avoid_: asset, attachment, media, upload (an upload is the act; an image is what it leaves)
+
 **Pinned draft**:
 A draft exempted from expiry by an operator, for pages the instance itself maintains (welcome page, docs). Pinning is an admin-only act; a pinned draft is otherwise an ordinary draft — served, updatable by its owner, counted against its creator's quota. The clock keeps running underneath the pin and visits keep topping it up, so unpinning hands the draft back to whatever time it had left: a page still being read keeps its visit window, and one nobody has read in months expires at once. A pin only ever holds a draft that is in service: deleting or disabling one ends its pin, and a draft already deleted or disabled cannot be pinned — moderation and deletion outrank a pin, so neither can leave content the sweep may never take.
 _Avoid_: permanent draft, system page
@@ -57,7 +61,7 @@ A reader's flag on a served draft asking the operator to review it. Filing one i
 _Avoid_: takedown request (a report may lead to a takedown; it is not one)
 
 **Serving guarantee**:
-A fixed promise about how a published draft reaches its reader, binding on every served response. There are four, and they hold together: pages are **share-a-link-never-be-found** (`X-Robots-Tag: noindex` keeps them out of search results, and that is the only measure taken against discovery); readers are **unwatched** (no cookies, no auth or session on the serving host, a fully locked CSP with no script sources and so no analytics JavaScript); draft URLs are **open to machines** — never bot-blocked, challenged, or put behind a WAF human-check, because an agent handed a pasted link must be able to fetch it; and caching is **keyed to URL shape** — a version URL names content that can never change, so it is cached for a year and marked immutable, while the latest-draft URL follows the draft and gets a short window that lets an update land on its own. Everything else, API routes included, stays `no-store`. A cache lifetime is never coupled to a CDN purge API: the window expiring is the only invalidation there is.
+A fixed promise about how a published draft reaches its reader, binding on every served response. There are four, and they hold together: pages are **share-a-link-never-be-found** (`X-Robots-Tag: noindex` keeps them out of search results, and that is the only measure taken against discovery); readers are **unwatched** (no cookies, no auth or session on the serving host, a fully locked CSP with no script sources and so no analytics JavaScript); draft URLs are **open to machines** — never bot-blocked, challenged, or put behind a WAF human-check, because an agent handed a pasted link must be able to fetch it; and caching is **keyed to URL shape** — a version URL names content that can never change, so it is cached for a year and marked immutable, while the latest-draft URL follows the draft and gets a short window that lets an update land on its own. An image's URL is cached like a version URL, since an image can never be updated. Everything else, API routes included, stays `no-store`. A cache lifetime is never coupled to a CDN purge API: the window expiring is the only invalidation there is.
 _Avoid_: hardening, bot protection (the serving surface is deliberately open to machines), private (unlisted is not private)
 
 **Analytics event**:

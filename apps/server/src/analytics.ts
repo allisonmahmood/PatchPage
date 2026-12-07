@@ -19,7 +19,7 @@ import type { ServerConfig } from "@patchpage/config";
  * **A user's request never depends on it.** `capture` returns nothing, throws
  * nothing, and is never awaited. A failing analytics backend is a warning in
  * the log and no difference at all to the response — which is why the guard
- * lives in the base class here rather than at each of the seven call sites.
+ * lives in the base class here rather than at each call site.
  *
  * An instance with no API key configured gets the disabled seam, which accepts
  * every event and reports none. Private instances get no analytics by default

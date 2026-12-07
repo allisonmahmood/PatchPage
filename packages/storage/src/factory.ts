@@ -1,15 +1,15 @@
-import { AzureBlobHtmlStorage } from "./azure-blob.js";
-import { FileSystemHtmlStorage } from "./filesystem.js";
-import type { HtmlStorage, StorageOptions } from "./types.js";
+import { AzureBlobObjectStorage } from "./azure-blob.js";
+import { FileSystemObjectStorage } from "./filesystem.js";
+import type { ObjectStorage, StorageOptions } from "./types.js";
 
-export function createHtmlStorage(options: StorageOptions): HtmlStorage {
+export function createObjectStorage(options: StorageOptions): ObjectStorage {
   if (options.driver === "azure-blob") {
-    return new AzureBlobHtmlStorage({
+    return new AzureBlobObjectStorage({
       account: options.azureStorageAccount,
       container: options.azureStorageContainer,
       connectionString: options.azureStorageConnectionString
     });
   }
 
-  return new FileSystemHtmlStorage(options.storageDir);
+  return new FileSystemObjectStorage(options.storageDir);
 }

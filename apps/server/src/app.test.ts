@@ -6,10 +6,10 @@ import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ACCEPTABLE_USE_URL, getServerConfig } from "@patchpage/config";
 import type { ServerConfig } from "@patchpage/config";
-import { sha256 } from "@patchpage/core";
+import { MAX_IMAGE_BYTES, sha256 } from "@patchpage/core";
 import { JsonFilePatchPageDb } from "@patchpage/db";
 import type { RecordUploadInput, RecordUploadResult } from "@patchpage/db";
-import { FileSystemHtmlStorage } from "@patchpage/storage";
+import { FileSystemObjectStorage } from "@patchpage/storage";
 import { classifyAuthorizationHeader, createApp, isProtectedApiPath } from "./app.js";
 
 let tempDir: string;
@@ -95,7 +95,7 @@ describe("PatchPage server", () => {
     });
     const db = new JsonFilePatchPageDb(path.join(tempDir, "configured-origin-db.json"));
     await db.initialize(apiToken);
-    const storage = new FileSystemHtmlStorage(path.join(tempDir, "configured-origin-drafts"));
+    const storage = new FileSystemObjectStorage(path.join(tempDir, "configured-origin-drafts"));
     const app = createApp({ config, db, storage });
 
     const upload = await app.inject({
@@ -125,7 +125,7 @@ describe("PatchPage server", () => {
     const config = testConfig();
     const db = new JsonFilePatchPageDb(path.join(tempDir, "db.json"));
     await db.initialize("dev-token");
-    const storage = new FileSystemHtmlStorage(path.join(tempDir, "drafts"));
+    const storage = new FileSystemObjectStorage(path.join(tempDir, "drafts"));
     const app = createApp({ config, db, storage });
 
     const unauth = await app.inject({
@@ -171,7 +171,7 @@ describe("PatchPage server", () => {
     const config = testConfig();
     const db = new JsonFilePatchPageDb(path.join(tempDir, "preview-db.json"));
     await db.initialize("dev-token");
-    const storage = new FileSystemHtmlStorage(path.join(tempDir, "preview-drafts"));
+    const storage = new FileSystemObjectStorage(path.join(tempDir, "preview-drafts"));
     const app = createApp({ config, db, storage });
 
     const upload = await app.inject({
@@ -231,7 +231,7 @@ describe("PatchPage server", () => {
         path.join(tempDir, `tokenless-db-${allowSelfServiceTokens}.json`)
       );
       await db.initialize(null);
-      const storage = new FileSystemHtmlStorage(
+      const storage = new FileSystemObjectStorage(
         path.join(tempDir, `tokenless-drafts-${allowSelfServiceTokens}`)
       );
       const app = createApp({ config, db, storage });
@@ -267,7 +267,7 @@ describe("PatchPage server", () => {
     const config = { ...testConfig(), allowSelfServiceTokens: true };
     const db = new JsonFilePatchPageDb(path.join(tempDir, "tokenless-method-db.json"));
     await db.initialize(null);
-    const storage = new FileSystemHtmlStorage(
+    const storage = new FileSystemObjectStorage(
       path.join(tempDir, "tokenless-method-drafts")
     );
     const app = createApp({ config, db, storage });
@@ -293,7 +293,7 @@ describe("PatchPage server", () => {
     const config = { ...testConfig(), allowSelfServiceTokens: true };
     const db = new JsonFilePatchPageDb(path.join(tempDir, "upload-route-db.json"));
     await db.initialize(null);
-    const storage = new FileSystemHtmlStorage(path.join(tempDir, "upload-route-drafts"));
+    const storage = new FileSystemObjectStorage(path.join(tempDir, "upload-route-drafts"));
     const app = createApp({ config, db, storage });
 
     try {
@@ -329,7 +329,7 @@ describe("PatchPage server", () => {
       token: "ordinary-token",
       scopes: ["upload"]
     });
-    const storage = new FileSystemHtmlStorage(path.join(tempDir, "moderation-drafts"));
+    const storage = new FileSystemObjectStorage(path.join(tempDir, "moderation-drafts"));
     const app = createApp({ config, db, storage });
     let foreignDraftSequence = 0;
     const createForeignDraft = async (): Promise<string> => {
@@ -337,6 +337,7 @@ describe("PatchPage server", () => {
       const draftId = `zzzzzzzzzzz${foreignDraftSequence}`;
       await db.recordUpload({
         intent: "create",
+        contentType: "text/html",
         draftId,
         versionId: `ver_foreign_${foreignDraftSequence}`,
         accountId: "acct_foreign",
@@ -428,7 +429,7 @@ describe("PatchPage server", () => {
     });
     await markJsonTokenRevoked(dbFile, "Revoked token");
 
-    const storage = new FileSystemHtmlStorage(path.join(tempDir, "pre-body-auth-drafts"));
+    const storage = new FileSystemObjectStorage(path.join(tempDir, "pre-body-auth-drafts"));
     const app = createApp({ config, db, storage });
     const attackerJson = `{"html":"${"x".repeat(2 * 1024 * 1024)}`;
 
@@ -707,7 +708,7 @@ describe("PatchPage server", () => {
     const config = getServerConfig({ PATCHPAGE_TRUST_PROXY: "1" });
     const db = new JsonFilePatchPageDb(path.join(tempDir, "protected-limit-db.json"));
     await db.initialize("unused-token");
-    const storage = new FileSystemHtmlStorage(path.join(tempDir, "protected-limit-drafts"));
+    const storage = new FileSystemObjectStorage(path.join(tempDir, "protected-limit-drafts"));
     const app = createApp({ config, db, storage, clock: () => now });
 
     try {
@@ -774,7 +775,7 @@ describe("PatchPage server", () => {
     const config = testConfig();
     const db = new JsonFilePatchPageDb(path.join(tempDir, "unmatched-api-limit-db.json"));
     await db.initialize("dev-token");
-    const storage = new FileSystemHtmlStorage(path.join(tempDir, "unmatched-api-limit-drafts"));
+    const storage = new FileSystemObjectStorage(path.join(tempDir, "unmatched-api-limit-drafts"));
     const app = createApp({ config, db, storage, clock: () => now });
 
     try {
@@ -885,7 +886,7 @@ describe("PatchPage server", () => {
       const config = testConfig();
       const db = new JsonFilePatchPageDb(path.join(tempDir, `${url.replaceAll(/[^a-z0-9]/gi, "-")}-db.json`));
       await db.initialize("dev-token");
-      const storage = new FileSystemHtmlStorage(
+      const storage = new FileSystemObjectStorage(
         path.join(tempDir, `${url.replaceAll(/[^a-z0-9]/gi, "-")}-drafts`)
       );
       const app = createApp({ config, db, storage, clock: () => now });
@@ -1036,7 +1037,7 @@ describe("PatchPage server", () => {
         path.join(tempDir, `${caseName}-pre-routing-db.json`)
       );
       await db.initialize("dev-token");
-      const storage = new FileSystemHtmlStorage(
+      const storage = new FileSystemObjectStorage(
         path.join(tempDir, `${caseName}-pre-routing-drafts`)
       );
       const app = createApp({ config, db, storage, clock: () => now });
@@ -1100,7 +1101,7 @@ describe("PatchPage server", () => {
     const config = testConfig();
     const db = new JsonFilePatchPageDb(path.join(tempDir, "long-unmatched-api-db.json"));
     await db.initialize("dev-token");
-    const storage = new FileSystemHtmlStorage(
+    const storage = new FileSystemObjectStorage(
       path.join(tempDir, "long-unmatched-api-drafts")
     );
     const app = createApp({ config, db, storage });
@@ -1142,7 +1143,7 @@ describe("PatchPage server", () => {
     const config = testConfig();
     const db = new JsonFilePatchPageDb(path.join(tempDir, "absolute-query-db.json"));
     await db.initialize("dev-token");
-    const storage = new FileSystemHtmlStorage(path.join(tempDir, "absolute-query-drafts"));
+    const storage = new FileSystemObjectStorage(path.join(tempDir, "absolute-query-drafts"));
     const app = createApp({ config, db, storage });
 
     try {
@@ -1176,7 +1177,7 @@ describe("PatchPage server", () => {
       token: "other-upload-token",
       scopes: ["upload"]
     });
-    const storage = new FileSystemHtmlStorage(path.join(tempDir, "upload-limit-drafts"));
+    const storage = new FileSystemObjectStorage(path.join(tempDir, "upload-limit-drafts"));
     const app = createApp({ config, db, storage, clock: () => now });
 
     try {
@@ -1264,7 +1265,7 @@ describe("PatchPage server", () => {
     };
     const db = new JsonFilePatchPageDb(path.join(tempDir, "upload-limit-db.json"));
     await db.initialize("upload-token");
-    const storage = new FileSystemHtmlStorage(path.join(tempDir, "upload-limit-drafts"));
+    const storage = new FileSystemObjectStorage(path.join(tempDir, "upload-limit-drafts"));
     const app = createApp({ config, db, storage, clock: () => now });
 
     try {
@@ -1315,7 +1316,7 @@ describe("PatchPage server", () => {
     const config = { ...testConfig(), draftCreateRateLimitPerMinute: 2 };
     const db = new JsonFilePatchPageDb(path.join(tempDir, "create-limit-db.json"));
     await db.initialize("dev-token");
-    const storage = new FileSystemHtmlStorage(path.join(tempDir, "create-limit-drafts"));
+    const storage = new FileSystemObjectStorage(path.join(tempDir, "create-limit-drafts"));
     const app = createApp({ config, db, storage, clock: () => now });
 
     try {
@@ -1359,7 +1360,7 @@ describe("PatchPage server", () => {
   it("caps live drafts per token from the database, across a restart", async () => {
     const config = { ...testConfig(), liveDraftsPerToken: 2 };
     const dbFile = path.join(tempDir, "live-cap-db.json");
-    const storage = new FileSystemHtmlStorage(path.join(tempDir, "live-cap-drafts"));
+    const storage = new FileSystemObjectStorage(path.join(tempDir, "live-cap-drafts"));
     // `dev-token` is the admin bootstrap token: the cap has no admin exemption.
     const db = new JsonFilePatchPageDb(dbFile);
     await db.initialize("dev-token");
@@ -1422,7 +1423,7 @@ describe("PatchPage server", () => {
       token: "sibling-token",
       scopes: ["upload"]
     });
-    const storage = new FileSystemHtmlStorage(
+    const storage = new FileSystemObjectStorage(
       path.join(tempDir, "live-cap-release-drafts")
     );
     const app = createApp({ config, db, storage });
@@ -1570,7 +1571,7 @@ describe("PatchPage server", () => {
     const config = testConfig();
     const db = new JsonFilePatchPageDb(path.join(tempDir, "unknown-update-db.json"));
     await db.initialize("dev-token");
-    const storage = new FileSystemHtmlStorage(path.join(tempDir, "unknown-update-drafts"));
+    const storage = new FileSystemObjectStorage(path.join(tempDir, "unknown-update-drafts"));
     const app = createApp({ config, db, storage });
     const draftId = "abcdefghijkl";
 
@@ -1600,7 +1601,7 @@ describe("PatchPage server", () => {
     await db.initialize("dev-token");
     const auth = await db.findApiTokenByToken("dev-token");
     if (!auth) throw new Error("Expected bootstrap authentication.");
-    const storage = new FileSystemHtmlStorage(path.join(tempDir, "unavailable-update-drafts"));
+    const storage = new FileSystemObjectStorage(path.join(tempDir, "unavailable-update-drafts"));
     const app = createApp({ config, db, storage });
     const unknownDraftId = "aaaaaaaaaaaa";
     const foreignDraftId = "bbbbbbbbbbbb";
@@ -1614,6 +1615,7 @@ describe("PatchPage server", () => {
     ]) {
       await db.recordUpload({
         intent: "create",
+        contentType: "text/html",
         draftId,
         versionId: `ver_${draftId}`,
         accountId,
@@ -1658,7 +1660,7 @@ describe("PatchPage server", () => {
     const config = testConfig();
     const db = new JsonFilePatchPageDb(path.join(tempDir, "owned-update-db.json"));
     await db.initialize("dev-token");
-    const storage = new FileSystemHtmlStorage(path.join(tempDir, "owned-update-drafts"));
+    const storage = new FileSystemObjectStorage(path.join(tempDir, "owned-update-drafts"));
     const app = createApp({ config, db, storage });
     const headers = { authorization: "Bearer dev-token" };
 
@@ -1715,7 +1717,7 @@ describe("PatchPage server", () => {
     await db.initialize("dev-token");
     const auth = await db.findApiTokenByToken("dev-token");
     if (!auth) throw new Error("Expected bootstrap authentication.");
-    const storage = new ControlledHtmlStorage(path.join(tempDir, "slow-storage-drafts"));
+    const storage = new ControlledObjectStorage(path.join(tempDir, "slow-storage-drafts"));
     const app = createApp({ config, db, storage });
     const created = await app.inject({
       method: "POST",
@@ -1729,6 +1731,7 @@ describe("PatchPage server", () => {
     const unrelatedDraftId = "eeeeeeeeeeee";
     await db.recordUpload({
       intent: "create",
+      contentType: "text/html",
       draftId: unrelatedDraftId,
       versionId: "ver_unrelated",
       accountId: auth.accountId,
@@ -1786,7 +1789,7 @@ describe("PatchPage server", () => {
     await db.initialize("dev-token");
     const auth = await db.findApiTokenByToken("dev-token");
     if (!auth) throw new Error("Expected bootstrap authentication.");
-    const storage = new ControlledHtmlStorage(path.join(tempDir, "race-cleanup-drafts"));
+    const storage = new ControlledObjectStorage(path.join(tempDir, "race-cleanup-drafts"));
     const app = createApp({ config, db, storage });
     const created = await app.inject({
       method: "POST",
@@ -1816,7 +1819,7 @@ describe("PatchPage server", () => {
     expect(update.statusCode).toBe(404);
     expect(update.json()).toEqual({ ok: false, error: "Draft not found." });
     expect(await listFiles(storage.rootDir)).toEqual([originalKey]);
-    await expect(storage.getHtmlObject(originalKey)).resolves.toContain("original");
+    await expect(storage.getText(originalKey)).resolves.toContain("original");
 
     await app.close();
     await db.close();
@@ -1826,7 +1829,7 @@ describe("PatchPage server", () => {
     const config = testConfig();
     const db = new JsonFilePatchPageDb(path.join(tempDir, "storage-failure-db.json"));
     await db.initialize("dev-token");
-    const storage = new ControlledHtmlStorage(path.join(tempDir, "storage-failure-drafts"));
+    const storage = new ControlledObjectStorage(path.join(tempDir, "storage-failure-drafts"));
     const app = createApp({ config, db, storage });
     const created = await app.inject({
       method: "POST",
@@ -1866,7 +1869,7 @@ describe("PatchPage server", () => {
     await db.initialize("dev-token");
     const auth = await db.findApiTokenByToken("dev-token");
     if (!auth) throw new Error("Expected bootstrap authentication.");
-    const storage = new ControlledHtmlStorage(path.join(tempDir, "cleanup-failure-drafts"));
+    const storage = new ControlledObjectStorage(path.join(tempDir, "cleanup-failure-drafts"));
     const app = createApp({ config, db, storage });
     const created = await app.inject({
       method: "POST",
@@ -1904,7 +1907,7 @@ describe("PatchPage server", () => {
     const config = testConfig();
     const db = new CommitIndeterminateJsonDb(path.join(tempDir, "indeterminate-db.json"));
     await db.initialize("dev-token");
-    const storage = new ControlledHtmlStorage(path.join(tempDir, "indeterminate-drafts"));
+    const storage = new ControlledObjectStorage(path.join(tempDir, "indeterminate-drafts"));
     const app = createApp({ config, db, storage });
     const created = await app.inject({
       method: "POST",
@@ -1932,7 +1935,7 @@ describe("PatchPage server", () => {
     expect(current.version?.versionNumber).toBe(2);
     if (!current.version) throw new Error("Expected committed version.");
     expect(await listFiles(storage.rootDir)).toHaveLength(2);
-    await expect(storage.getHtmlObject(current.version.objectKey)).resolves.toContain(
+    await expect(storage.getText(current.version.objectKey)).resolves.toContain(
       "committed"
     );
 
@@ -1944,7 +1947,7 @@ describe("PatchPage server", () => {
     const config = testConfig();
     const db = new JsonFilePatchPageDb(path.join(tempDir, "legacy-null-db.json"));
     await db.initialize("dev-token");
-    const storage = new FileSystemHtmlStorage(path.join(tempDir, "legacy-null-drafts"));
+    const storage = new FileSystemObjectStorage(path.join(tempDir, "legacy-null-drafts"));
     const app = createApp({ config, db, storage });
 
     const upload = await app.inject({
@@ -1975,7 +1978,7 @@ describe("PatchPage server", () => {
     const config = testConfig();
     const db = new JsonFilePatchPageDb(path.join(tempDir, "explicit-intent-db.json"));
     await db.initialize("dev-token");
-    const storage = new FileSystemHtmlStorage(path.join(tempDir, "explicit-intent-drafts"));
+    const storage = new FileSystemObjectStorage(path.join(tempDir, "explicit-intent-drafts"));
     const app = createApp({ config, db, storage });
 
     for (const draftId of ["", 123]) {
@@ -2729,9 +2732,9 @@ describe("PatchPage server", () => {
 
   it("counts an object it could not delete once the record is already gone", async () => {
     const clocked = await createClockedApp("expiry-sweep-storage-failure", {
-      openStorage: (dir) => new ControlledHtmlStorage(dir)
+      openStorage: (dir) => new ControlledObjectStorage(dir)
     });
-    const storage = clocked.storage as ControlledHtmlStorage;
+    const storage = clocked.storage as ControlledObjectStorage;
 
     try {
       const draftId = await publishDraft(clocked.app, "Object outlives its record");
@@ -3589,6 +3592,462 @@ describe("self-service minting", () => {
   });
 });
 
+describe("image hosting", () => {
+  it("hosts an image at one immutable URL that any client can fetch", async () => {
+    const hosted = await createClockedApp("image-serve");
+
+    try {
+      const upload = await uploadImage(hosted.app, PNG_BYTES, { filename: "shot.png" });
+      expect(upload.statusCode).toBe(201);
+      const image = upload.json() as { id: string; url: string };
+      expect(image.id).toMatch(/^[a-z0-9]{12}$/);
+      expect(image).toEqual({
+        ok: true,
+        id: image.id,
+        url: `http://localhost:3000/i/${image.id}.png`,
+        contentType: "image/png",
+        fileSize: PNG_BYTES.byteLength
+      });
+
+      // No credential, and a client that is plainly a machine.
+      const served = await hosted.app.inject({
+        method: "GET",
+        url: `/i/${image.id}.png`,
+        headers: { "user-agent": "LinkedInBot/1.0" }
+      });
+      expect(served.statusCode).toBe(200);
+      expect(served.rawPayload.equals(PNG_BYTES)).toBe(true);
+      expect(served.headers["content-type"]).toBe("image/png");
+      expect(served.headers["content-length"]).toBe(String(PNG_BYTES.byteLength));
+      expect(served.headers["cache-control"]).toBe("public, max-age=31536000, immutable");
+      expect(served.headers["x-robots-tag"]).toBe("noindex");
+      expect(served.headers["x-content-type-options"]).toBe("nosniff");
+      expect(served.headers["content-security-policy"]).toBe("default-src 'none'; sandbox");
+      expect(served.headers["set-cookie"]).toBeUndefined();
+      expect(served.headers.location).toBeUndefined();
+    } finally {
+      await hosted.close();
+    }
+  });
+
+  it("answers HEAD with the image's size and type without reading the image", async () => {
+    const hosted = await createClockedApp("image-head");
+
+    try {
+      const image = await hostedImage(hosted.app);
+      // The stored bytes are gone, so only the database row can answer.
+      await rm(hosted.storageDir, { recursive: true, force: true });
+
+      const head = await hosted.app.inject({ method: "HEAD", url: `/i/${image.id}.png` });
+      expect(head.statusCode).toBe(200);
+      expect(head.body).toBe("");
+      expect(head.headers["content-type"]).toBe("image/png");
+      expect(head.headers["content-length"]).toBe(String(PNG_BYTES.byteLength));
+      expect(head.headers["cache-control"]).toBe("public, max-age=31536000, immutable");
+
+      // A fetch that cannot read the image fails as an error nobody caches,
+      // never as an image cached for a year.
+      const unreadable = await hosted.app.inject({ method: "GET", url: `/i/${image.id}.png` });
+      expect(unreadable.statusCode).toBe(500);
+      expect(unreadable.headers["cache-control"]).toBe("no-store");
+      expect(unreadable.headers["content-type"]).toContain("application/json");
+    } finally {
+      await hosted.close();
+    }
+  });
+
+  it("serves an image as the format its bytes are, whatever the upload claimed", async () => {
+    const hosted = await createClockedApp("image-sniff");
+
+    try {
+      const upload = await uploadImage(hosted.app, JPEG_BYTES, { contentType: "image/png" });
+      expect(upload.statusCode).toBe(201);
+      const image = upload.json() as { id: string; url: string; contentType: string };
+      expect(image.contentType).toBe("image/jpeg");
+      expect(image.url).toBe(`http://localhost:3000/i/${image.id}.jpg`);
+
+      const served = await hosted.app.inject({ method: "GET", url: `/i/${image.id}.jpg` });
+      expect(served.statusCode).toBe(200);
+      expect(served.headers["content-type"]).toBe("image/jpeg");
+      // One URL per image: the extension it was not given finds nothing.
+      for (const url of [`/i/${image.id}.png`, `/i/${image.id}`, `/i/${image.id}.jpg.png`]) {
+        expect((await hosted.app.inject({ method: "GET", url })).statusCode).toBe(404);
+      }
+
+      // Content that only claims to be an image is refused, whatever it says it is.
+      const disguised = [
+        "<!doctype html><title>not an image</title>",
+        '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
+      ];
+      for (const content of disguised) {
+        const refused = await uploadImage(hosted.app, Buffer.from(content));
+        expect(refused.statusCode).toBe(422);
+        expect(refused.json()).toEqual({
+          ok: false,
+          error: "Not an image PatchPage hosts. Accepted formats: PNG, JPEG, GIF, WebP."
+        });
+      }
+
+      // And a body this route does not read is never parsed at all.
+      for (const contentType of ["image/svg+xml", "application/json", "text/html"]) {
+        const refused = await uploadImage(hosted.app, PNG_BYTES, { contentType });
+        expect(refused.statusCode).toBe(415);
+      }
+
+      expect(await listFiles(hosted.storageDir)).toHaveLength(1);
+    } finally {
+      await hosted.close();
+    }
+  });
+
+  it("accepts an image at the size limit and refuses one byte more", async () => {
+    const hosted = await createClockedApp("image-size");
+
+    try {
+      const atLimit = Buffer.alloc(MAX_IMAGE_BYTES);
+      PNG_BYTES.copy(atLimit);
+      expect((await uploadImage(hosted.app, atLimit)).statusCode).toBe(201);
+
+      const overLimit = Buffer.alloc(MAX_IMAGE_BYTES + 1);
+      PNG_BYTES.copy(overLimit);
+      expect((await uploadImage(hosted.app, overLimit)).statusCode).toBe(413);
+
+      expect(await listFiles(hosted.storageDir)).toHaveLength(1);
+    } finally {
+      await hosted.close();
+    }
+  });
+
+  it("refuses a self-service token before it reads the image", async () => {
+    const minting = await createMintApp("image-gate");
+
+    try {
+      const { token } = await minting.mintedToken("203.0.113.40");
+      const refusal = { ok: false, code: "operator_issued_token_required" };
+
+      // An oversized body would be a 413 if it were read. It is not read.
+      const oversized = Buffer.alloc(MAX_IMAGE_BYTES + 1);
+      PNG_BYTES.copy(oversized);
+      const unread = await uploadImage(minting.app, oversized, { token });
+      expect(unread.statusCode).toBe(403);
+      expect(refusalBody(unread)).toEqual(refusal);
+
+      // Every spelling of the path the router would accept answers the same.
+      for (const url of ["/api/images", "/api/images/", "/api//images"]) {
+        const refused = await uploadImage(minting.app, PNG_BYTES, { token, url });
+        expect(refused.statusCode).toBe(403);
+        expect(refusalBody(refused)).toEqual(refusal);
+      }
+
+      const tokenless = await minting.app.inject({
+        method: "POST",
+        url: "/api/images",
+        headers: { "content-type": "image/png" },
+        payload: PNG_BYTES
+      });
+      expect(tokenless.statusCode).toBe(401);
+
+      // The same key still publishes pages, and an operator's key hosts images.
+      await minting.uploadAs(token, "Still a page");
+      expect((await uploadImage(minting.app, PNG_BYTES)).statusCode).toBe(201);
+    } finally {
+      await minting.close();
+    }
+  });
+
+  it("requires the upload scope on an operator-issued token", async () => {
+    const hosted = await createClockedApp("image-scope");
+
+    try {
+      const minted = await hosted.app.inject({
+        method: "POST",
+        url: "/api/tokens",
+        headers: { authorization: "Bearer dev-token" },
+        payload: { name: "Read only", scopes: ["read"] }
+      });
+      const { token } = minted.json() as { token: string };
+
+      const refused = await uploadImage(hosted.app, PNG_BYTES, { token });
+      expect(refused.statusCode).toBe(403);
+      expect(refused.json()).toEqual({
+        ok: false,
+        error: "API token does not have the required scope."
+      });
+    } finally {
+      await hosted.close();
+    }
+  });
+
+  it("keeps an image and a page out of each other's URLs and updates", async () => {
+    const hosted = await createClockedApp("image-apart");
+
+    try {
+      const pageId = await publishDraft(hosted.app, "A page");
+      const image = await hostedImage(hosted.app);
+
+      for (const url of [`/d/${image.id}`, `/d/${image.id}/v/1`, `/i/${pageId}.png`]) {
+        expect((await hosted.app.inject({ method: "GET", url })).statusCode).toBe(404);
+      }
+
+      // A page upload cannot take over an image's ID, so the URL stays immutable.
+      const overwrite = await hosted.app.inject({
+        method: "POST",
+        url: "/api/uploads",
+        headers: { authorization: "Bearer dev-token" },
+        payload: {
+          draftId: image.id,
+          html: "<!doctype html><html><head><title>Takeover</title></head><body></body></html>"
+        }
+      });
+      expect(overwrite.statusCode).toBe(404);
+      expect(overwrite.json()).toEqual({ ok: false, error: "Draft not found." });
+      const served = await hosted.app.inject({ method: "GET", url: `/i/${image.id}.png` });
+      expect(served.rawPayload.equals(PNG_BYTES)).toBe(true);
+
+      // And the image delete route never deletes a page.
+      const wrongKind = await hosted.app.inject({
+        method: "DELETE",
+        url: `/api/images/${pageId}`,
+        headers: { authorization: "Bearer dev-token" }
+      });
+      expect(wrongKind.statusCode).toBe(404);
+      expect((await hosted.app.inject({ method: "GET", url: `/d/${pageId}` })).statusCode).toBe(200);
+    } finally {
+      await hosted.close();
+    }
+  });
+
+  it("keeps serving the uploaded bytes when another writer appends a version", async () => {
+    const hosted = await createClockedApp("image-first-version");
+
+    try {
+      const image = await hostedImage(hosted.app);
+
+      // What a server from before images existed does with a page update that
+      // names this ID, mid-deploy: append a version and point the draft at it.
+      const dbFile = path.join(tempDir, "image-first-version-db.json");
+      const state = JSON.parse(await readFile(dbFile, "utf8")) as {
+        drafts: { id: string; currentVersionId: string }[];
+        draftVersions: { id: string; draftId: string; versionNumber: number; objectKey: string }[];
+      };
+      const uploaded = state.draftVersions.find((version) => version.draftId === image.id);
+      const draft = state.drafts.find((row) => row.id === image.id);
+      if (!uploaded || !draft) throw new Error("Expected the hosted image's rows.");
+      const appended = {
+        ...uploaded,
+        id: "ver_appended_by_an_older_server",
+        versionNumber: 2,
+        objectKey: `drafts/${image.id}/versions/ver_appended_by_an_older_server.html`
+      };
+      state.draftVersions.push(appended);
+      draft.currentVersionId = appended.id;
+      await writeFile(dbFile, JSON.stringify(state));
+      await hosted.storage.putObject(appended.objectKey, Buffer.from("<h1>Not the image</h1>"));
+
+      const served = await hosted.app.inject({ method: "GET", url: `/i/${image.id}.png` });
+      expect(served.statusCode).toBe(200);
+      expect(served.rawPayload.equals(PNG_BYTES)).toBe(true);
+    } finally {
+      await hosted.close();
+    }
+  });
+
+  it("ages an image out on the draft clock, kept alive by fetches and not by HEAD", async () => {
+    const hosted = await createClockedApp("image-expiry");
+
+    try {
+      const fetched = await hostedImage(hosted.app);
+      const probed = await hostedImage(hosted.app);
+
+      hosted.advanceDays(70);
+      expect(
+        (await hosted.app.inject({ method: "GET", url: `/i/${fetched.id}.png` })).statusCode
+      ).toBe(200);
+      expect(
+        (await hosted.app.inject({ method: "HEAD", url: `/i/${probed.id}.png` })).statusCode
+      ).toBe(200);
+
+      // Past the 90-day window: the fetch was a visit, the HEAD was not.
+      hosted.advanceDays(25);
+      expect(
+        (await hosted.app.inject({ method: "GET", url: `/i/${fetched.id}.png` })).statusCode
+      ).toBe(200);
+      expect(
+        (await hosted.app.inject({ method: "GET", url: `/i/${probed.id}.png` })).statusCode
+      ).toBe(404);
+
+      // The sweep takes the expired image's bytes with its record.
+      expect(await listFiles(hosted.storageDir)).toHaveLength(2);
+      expect((await hosted.app.sweepExpiredDrafts()).deleted).toBe(1);
+      const remaining = await listFiles(hosted.storageDir);
+      expect(remaining).toHaveLength(1);
+      expect(remaining[0]).toContain(fetched.id);
+    } finally {
+      await hosted.close();
+    }
+  });
+
+  it("counts an image against its creator's draft quota, and frees the slot on delete", async () => {
+    const hosted = await createClockedApp("image-quota", {
+      config: { ...testConfig(), liveDraftsPerToken: 2 }
+    });
+
+    try {
+      await publishDraft(hosted.app, "Takes one slot");
+      const image = await hostedImage(hosted.app);
+
+      const overQuota = await uploadImage(hosted.app, PNG_BYTES);
+      expect(overQuota.statusCode).toBe(403);
+      expect(refusalBody(overQuota)).toEqual({
+        ok: false,
+        code: "live_draft_quota_exceeded",
+        quota: 2
+      });
+
+      const deleted = await hosted.app.inject({
+        method: "DELETE",
+        url: `/api/images/${image.id}`,
+        headers: { authorization: "Bearer dev-token" }
+      });
+      expect(deleted.statusCode).toBe(200);
+      expect(deleted.json()).toEqual({ ok: true });
+      expect(
+        (await hosted.app.inject({ method: "GET", url: `/i/${image.id}.png` })).statusCode
+      ).toBe(404);
+
+      expect((await uploadImage(hosted.app, PNG_BYTES)).statusCode).toBe(201);
+    } finally {
+      await hosted.close();
+    }
+  });
+
+  it("draws image uploads from the per-minute buckets pages use", async () => {
+    const hosted = await createClockedApp("image-rate", {
+      config: {
+        ...testConfig(),
+        authenticatedUploadRateLimitPerMinute: 4,
+        draftCreateRateLimitPerMinute: 2
+      }
+    });
+
+    try {
+      // Two creates a minute, and a page has already taken one of them.
+      await publishDraft(hosted.app, "Takes one create");
+      expect((await uploadImage(hosted.app, PNG_BYTES)).statusCode).toBe(201);
+      const overCreateLimit = await uploadImage(hosted.app, PNG_BYTES);
+      expect(overCreateLimit.statusCode).toBe(429);
+      expect(overCreateLimit.json()).toMatchObject({ ok: false, code: "rate_limited" });
+
+      // Four upload attempts a minute per token, counted before the body is
+      // read: the fourth is spent on a body the route would refuse anyway, and
+      // the fifth is turned away without being read at all.
+      const refusedBody = await uploadImage(hosted.app, Buffer.from("not an image"));
+      expect(refusedBody.statusCode).toBe(422);
+      const overUploadLimit = await uploadImage(hosted.app, PNG_BYTES);
+      expect(overUploadLimit.statusCode).toBe(429);
+      expect(overUploadLimit.headers["retry-after"]).toBeDefined();
+
+      expect(await listFiles(hosted.storageDir)).toHaveLength(2);
+    } finally {
+      await hosted.close();
+    }
+  });
+
+  it("lets only an image's owner or an admin delete it, and shows it to moderation", async () => {
+    const minting = await createMintApp("image-delete");
+
+    try {
+      const image = await hostedImage(minting.app);
+      const stranger = await minting.mintedToken("203.0.113.41");
+
+      const moderated = await minting.app.inject({
+        method: "GET",
+        url: `/api/drafts/${image.id}`,
+        headers: { authorization: "Bearer dev-token" }
+      });
+      expect(moderated.statusCode).toBe(200);
+      expect((moderated.json() as { draft: { contentType: string } }).draft.contentType).toBe(
+        "image/png"
+      );
+
+      const deleteAs = (token: string) =>
+        minting.app.inject({
+          method: "DELETE",
+          url: `/api/images/${image.id}`,
+          headers: { authorization: `Bearer ${token}` }
+        });
+
+      const refused = await deleteAs(stranger.token);
+      expect(refused.statusCode).toBe(404);
+      expect(refused.json()).toEqual({ ok: false, error: "Image not found." });
+      expect(
+        (await minting.app.inject({ method: "GET", url: `/i/${image.id}.png` })).statusCode
+      ).toBe(200);
+
+      expect((await deleteAs("dev-token")).statusCode).toBe(200);
+      // Gone is gone: a second delete finds nothing, like any unknown ID.
+      expect((await deleteAs("dev-token")).statusCode).toBe(404);
+    } finally {
+      await minting.close();
+    }
+  });
+
+  it("takes a report on an image and points the reader back at the image", async () => {
+    const hosted = await createClockedApp("image-report");
+
+    try {
+      const image = await hostedImage(hosted.app);
+      const imageLink = `<a href="http://localhost:3000/i/${image.id}.png">the image</a>`;
+
+      const form = await hosted.app.inject({ method: "GET", url: `/report/${image.id}` });
+      expect(form.statusCode).toBe(200);
+      expect(form.body).toContain("Report this image.");
+      expect(form.body).toContain(imageLink);
+
+      const filed = await hosted.app.inject({
+        method: "POST",
+        url: `/report/${image.id}`,
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        payload: "reason=wrong"
+      });
+      expect(filed.statusCode).toBe(200);
+      expect(filed.body).toContain(imageLink);
+    } finally {
+      await hosted.close();
+    }
+  });
+});
+
+/** The smallest content each format's signature accepts, with bytes no text encoding survives. */
+const PNG_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff, 0xfe]);
+const JPEG_BYTES = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+
+function uploadImage(
+  app: ReturnType<typeof createApp>,
+  bytes: Buffer,
+  options: { token?: string; contentType?: string; filename?: string; url?: string } = {}
+): Promise<InjectedResponse> {
+  const query = options.filename ? `?filename=${encodeURIComponent(options.filename)}` : "";
+  return app.inject({
+    method: "POST",
+    url: `${options.url ?? "/api/images"}${query}`,
+    headers: {
+      authorization: `Bearer ${options.token ?? "dev-token"}`,
+      "content-type": options.contentType ?? "image/png"
+    },
+    payload: bytes
+  });
+}
+
+/** Hosts one PNG as the operator and answers with where it lives. */
+async function hostedImage(
+  app: ReturnType<typeof createApp>
+): Promise<{ id: string; url: string }> {
+  const upload = await uploadImage(app, PNG_BYTES);
+  expect(upload.statusCode).toBe(201);
+  return upload.json() as { id: string; url: string };
+}
+
 interface ServedDraft {
   app: ReturnType<typeof createApp>;
   /** The store behind the app, for reading what a request left behind. */
@@ -3615,7 +4074,7 @@ async function createServedDraft(
   const clock = (): number => now;
   const db = new JsonFilePatchPageDb(path.join(tempDir, `${safeLabel}-db.json`), { clock });
   await db.initialize("dev-token");
-  const storage = new FileSystemHtmlStorage(path.join(tempDir, `${safeLabel}-drafts`));
+  const storage = new FileSystemObjectStorage(path.join(tempDir, `${safeLabel}-drafts`));
   const app = createApp({ config, db, storage, clock });
 
   const upload = await app.inject({
@@ -3662,7 +4121,7 @@ async function uploadSourceIp(options: {
   const dbFile = path.join(tempDir, "trusted-proxy-db.json");
   const db = new JsonFilePatchPageDb(dbFile);
   await db.initialize(apiToken);
-  const storage = new FileSystemHtmlStorage(path.join(tempDir, "trusted-proxy-drafts"));
+  const storage = new FileSystemObjectStorage(path.join(tempDir, "trusted-proxy-drafts"));
   const app = createApp({ config, db, storage });
 
   try {
@@ -3732,7 +4191,7 @@ async function createScopedTokenApp(label: string, clock?: () => number): Promis
     token: "admin-only-token",
     scopes: ["admin"]
   });
-  const storage = new FileSystemHtmlStorage(path.join(tempDir, `${safeLabel}-drafts`));
+  const storage = new FileSystemObjectStorage(path.join(tempDir, `${safeLabel}-drafts`));
   const app = createApp({ config, db, storage, clock });
   return { app, db };
 }
@@ -3934,7 +4393,7 @@ type ScopedTokenApp = {
 
 type ClockedApp = {
   app: ReturnType<typeof createApp>;
-  storage: FileSystemHtmlStorage;
+  storage: FileSystemObjectStorage;
   /** Where this app's HTML objects land, so a test can watch them go. */
   storageDir: string;
   advanceDays(days: number): void;
@@ -3943,7 +4402,7 @@ type ClockedApp = {
 
 type ClockedAppOptions = {
   openDb?: (file: string, clock: () => number) => JsonFilePatchPageDb;
-  openStorage?: (storageDir: string) => FileSystemHtmlStorage;
+  openStorage?: (storageDir: string) => FileSystemObjectStorage;
   /** Overrides `testConfig()`, for a clocked app that needs a posture changed. */
   config?: ServerConfig;
 };
@@ -4009,7 +4468,7 @@ async function createMintApp(
   let now = Date.UTC(2026, 0, 1);
   const clock = (): number => now;
   const dbFile = path.join(tempDir, `${label}-db.json`);
-  const storage = new FileSystemHtmlStorage(path.join(tempDir, `${label}-drafts`));
+  const storage = new FileSystemObjectStorage(path.join(tempDir, `${label}-drafts`));
   const config: ServerConfig = {
     ...testConfig(),
     allowSelfServiceTokens: true,
@@ -4093,7 +4552,7 @@ async function createClockedApp(
 ): Promise<ClockedApp> {
   const openDb =
     options.openDb ?? ((file, clock) => new JsonFilePatchPageDb(file, { clock }));
-  const openStorage = options.openStorage ?? ((dir) => new FileSystemHtmlStorage(dir));
+  const openStorage = options.openStorage ?? ((dir) => new FileSystemObjectStorage(dir));
   let now = Date.UTC(2026, 0, 1);
   const clock = (): number => now;
   const db = openDb(path.join(tempDir, `${label}-db.json`), clock);
@@ -4204,20 +4663,25 @@ function testConfig(): ServerConfig {
   };
 }
 
-class ControlledHtmlStorage extends FileSystemHtmlStorage {
+class ControlledObjectStorage extends FileSystemObjectStorage {
   afterPut: (() => Promise<void>) | null = null;
   putError: Error | null = null;
   deleteError: Error | null = null;
 
-  override async putHtmlObject(key: string, html: string): Promise<void> {
+  override async putObject(key: string, body: Uint8Array): Promise<void> {
     if (this.putError) throw this.putError;
-    await super.putHtmlObject(key, html);
+    await super.putObject(key, body);
     if (this.afterPut) await this.afterPut();
   }
 
-  override async deleteHtmlObject(key: string): Promise<void> {
+  override async deleteObject(key: string): Promise<void> {
     if (this.deleteError) throw this.deleteError;
-    await super.deleteHtmlObject(key);
+    await super.deleteObject(key);
+  }
+
+  /** A stored page, read back as the text it was uploaded as. */
+  async getText(key: string): Promise<string> {
+    return (await this.getObject(key)).toString("utf8");
   }
 }
 

@@ -108,7 +108,13 @@ jobs:
         run: pnpm test:packed-cli-e2e
 
   docker:
-    runs-on: ubuntu-latest
+    # Pinned rather than `ubuntu-latest`. This job compares the saved image's
+    # config digest with `docker image inspect`'s `.Id`, and the two are only
+    # the same value under Docker's classic image store. `ubuntu-latest` now
+    # resolves to ubuntu-26.04, which ships the containerd image store, where
+    # `.Id` is the manifest list digest, so the comparison fails for every
+    # build. Unpin once the validator understands both stores.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - name: Build and verify server image

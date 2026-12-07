@@ -614,6 +614,64 @@ try {
   });
   assert.equal((await snapshotTree(objectDir)).length, 6);
 
+  console.log("[packed-cli-e2e] hosting, fetching, and deleting an image");
+  const imageArgument = "./review shot.png";
+  // A real 1x1 PNG, so the bytes that come back can be compared exactly.
+  const imageBytes = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+    "base64"
+  );
+  await checkedCall(() => writeFile(path.join(consumerDir, imageArgument), imageBytes));
+
+  // The auto-minted key is a self-service one: refused, with nothing stored.
+  // (The refusal still authenticates, so the token's last-used stamp moves.)
+  const refusedImage = await runCli(
+    cliPath,
+    ["upload-image", imageArgument, "--api-url", publicBaseUrl],
+    { cwd: consumerDir, env: mintEnv, allowFailure: true, sensitiveValues: [mintedToken] }
+  );
+  assert.notEqual(refusedImage.code, 0, "a self-service key must not host an image");
+  assert.match(refusedImage.stderr, /hosts images only for tokens its operator issued/);
+  assert.equal((await readMetadata(metadataPath)).drafts.length, 5);
+  assert.equal((await snapshotTree(objectDir)).length, 6);
+
+  const operatorEnv = { ...cliEnv, PATCHPAGE_API_TOKEN: bootstrapToken };
+  const hostedImage = JSON.parse(
+    (
+      await runCli(cliPath, ["upload-image", imageArgument, "--json", "--api-url", publicBaseUrl], {
+        cwd: consumerDir,
+        env: operatorEnv
+      })
+    ).stdout
+  );
+  assert.equal(hostedImage.url, `${publicBaseUrl}/i/${hostedImage.id}.png`);
+
+  const fetchImage = (method) =>
+    fetch(hostedImage.url, { method, redirect: "error", signal: AbortSignal.timeout(5_000) });
+  const imageHead = await fetchImage("HEAD");
+  assert.equal(imageHead.status, 200);
+  assert.equal(imageHead.headers.get("content-length"), String(imageBytes.byteLength));
+
+  const servedImage = await fetchImage("GET");
+  assert.equal(servedImage.status, 200);
+  assert.equal(servedImage.headers.get("content-type"), "image/png");
+  assert.equal(servedImage.headers.get("cache-control"), "public, max-age=31536000, immutable");
+  assert.equal(servedImage.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(servedImage.headers.get("x-robots-tag"), "noindex");
+  assert.equal(servedImage.headers.get("set-cookie"), null);
+  assert.ok(
+    Buffer.from(await servedImage.arrayBuffer()).equals(imageBytes),
+    "a hosted image must come back as the exact bytes that were uploaded"
+  );
+
+  const deletedImage = await runCli(
+    cliPath,
+    ["delete-image", hostedImage.id, "--api-url", publicBaseUrl],
+    { cwd: consumerDir, env: operatorEnv }
+  );
+  assert.equal(deletedImage.stdout, `Deleted image ${hostedImage.id}\n`);
+  assert.equal((await fetchImage("GET")).status, 404);
+
   console.log(
     "[packed-cli-e2e] PASS: spaced consumer/artifact/state paths and quoted POSIX sh commands"
   );

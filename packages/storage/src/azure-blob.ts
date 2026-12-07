@@ -1,7 +1,7 @@
 import { DefaultAzureCredential } from "@azure/identity";
 import { BlobServiceClient, ContainerClient } from "@azure/storage-blob";
 import { requireConfigValue } from "@patchpage/config";
-import type { HtmlStorage } from "./types.js";
+import type { ObjectStorage } from "./types.js";
 
 export interface AzureBlobStorageOptions {
   account: string | null;
@@ -9,7 +9,7 @@ export interface AzureBlobStorageOptions {
   connectionString: string | null;
 }
 
-export class AzureBlobHtmlStorage implements HtmlStorage {
+export class AzureBlobObjectStorage implements ObjectStorage {
   private readonly containerClient: ContainerClient;
 
   constructor(options: AzureBlobStorageOptions) {
@@ -32,17 +32,17 @@ export class AzureBlobHtmlStorage implements HtmlStorage {
     this.containerClient = serviceClient.getContainerClient(containerName);
   }
 
-  async putHtmlObject(key: string, html: string): Promise<void> {
+  async putObject(key: string, body: Uint8Array, contentType: string): Promise<void> {
     const blob = this.containerClient.getBlockBlobClient(key);
-    await blob.upload(html, Buffer.byteLength(html, "utf8"), {
+    await blob.upload(body, body.byteLength, {
       blobHTTPHeaders: {
-        blobContentType: "text/html; charset=utf-8",
+        blobContentType: contentType,
         blobCacheControl: "no-store"
       }
     });
   }
 
-  async getHtmlObject(key: string): Promise<string> {
+  async getObject(key: string): Promise<Buffer> {
     const blob = this.containerClient.getBlobClient(key);
     const response = await blob.download();
     if (!response.readableStreamBody) {
@@ -53,10 +53,10 @@ export class AzureBlobHtmlStorage implements HtmlStorage {
     for await (const chunk of response.readableStreamBody) {
       chunks.push(Buffer.from(chunk));
     }
-    return Buffer.concat(chunks).toString("utf8");
+    return Buffer.concat(chunks);
   }
 
-  async deleteHtmlObject(key: string): Promise<void> {
+  async deleteObject(key: string): Promise<void> {
     const blob = this.containerClient.getBlobClient(key);
     await blob.deleteIfExists();
   }

@@ -438,6 +438,94 @@ function describeUploadContract(
       }
     });
 
+    it("records what a draft's content is, and counts an image like any other draft", async () => {
+      const harness = await createHarness();
+      const pageId = newDraftId();
+      const imageId = newDraftId();
+
+      try {
+        const creator = await createUploadToken(harness, "Content type creator token");
+        await harness.db.recordUpload(uploadInput("create", pageId, creator));
+        await harness.db.recordUpload(
+          uploadInput("create", imageId, creator, { contentType: "image/png" })
+        );
+
+        expect((await harness.db.findDraftVersion(pageId)).draft?.contentType).toBe("text/html");
+        expect((await harness.db.findDraftVersion(imageId)).draft?.contentType).toBe("image/png");
+        expect((await harness.db.findDraftForModeration(imageId))?.contentType).toBe(
+          "image/png"
+        );
+
+        // One tally: an image takes a slot in its creator's draft quota.
+        expect(await harness.db.countLiveDraftsByCreatorApiToken(creator.id)).toBe(2);
+      } finally {
+        await harness.close();
+      }
+    });
+
+    it("updates a page with a page and nothing else, so an image never gains a version", async () => {
+      const harness = await createHarness();
+      const pageId = newDraftId();
+      const imageId = newDraftId();
+
+      try {
+        await harness.db.recordUpload(uploadInput("create", pageId, harness.auth));
+        await harness.db.recordUpload(
+          uploadInput("create", imageId, harness.auth, { contentType: "image/png" })
+        );
+
+        const pageOverImage = uploadInput("update", imageId, harness.auth);
+        const imageOverPage = uploadInput("update", pageId, harness.auth, {
+          contentType: "image/png"
+        });
+        // The same type is no exception: an image is immutable, not merely typed.
+        const imageOverImage = uploadInput("update", imageId, harness.auth, {
+          contentType: "image/png"
+        });
+
+        // Refused at the preflight and again at the write, in the same words an
+        // unknown draft gets.
+        for (const input of [pageOverImage, imageOverPage, imageOverImage]) {
+          const errors = [
+            await captureError(harness.db.assertUploadTarget(input)),
+            await captureError(harness.db.recordUpload(input))
+          ];
+          for (const error of errors) {
+            expect(error).toMatchObject({ message: "Draft not found.", statusCode: 404 });
+          }
+        }
+
+        for (const draftId of [pageId, imageId]) {
+          expect((await harness.db.findDraftVersion(draftId)).version?.versionNumber).toBe(1);
+          expect((await harness.db.findDraftVersion(draftId, 2)).version).toBeNull();
+        }
+        expect((await harness.db.findDraftVersion(imageId)).draft?.contentType).toBe("image/png");
+
+        // A page still updates as it always did.
+        const updated = await harness.db.recordUpload(uploadInput("update", pageId, harness.auth));
+        expect(updated.versionNumber).toBe(2);
+      } finally {
+        await harness.close();
+      }
+    });
+
+    it("reads a draft written before content types existed as a page", async () => {
+      const harness = await createHarness();
+
+      try {
+        await harness.resetToDeployedSchema();
+
+        const adopted = harness.openDb();
+        await adopted.initialize(null);
+
+        expect((await adopted.findDraftVersion(LEGACY_DRAFT_ID)).draft?.contentType).toBe(
+          "text/html"
+        );
+      } finally {
+        await harness.close();
+      }
+    });
+
     it("allows only one concurrent create for the same server-generated ID", async () => {
       const harness = await createHarness();
       const draftId = newDraftId();
@@ -2302,6 +2390,7 @@ function uploadInput(
     accountId: auth.accountId,
     apiTokenId: auth.id,
     title: `${intent} draft`,
+    contentType: "text/html",
     objectKey: `drafts/${draftId}/versions/${versionId}.html`,
     contentHash: `sha256:${versionId}`,
     fileSize: 1,
@@ -2343,7 +2432,7 @@ function failRollbackAfterExecution(db: PostgresPatchPageDb): void {
   };
 }
 
-async function captureError(promise: Promise<RecordUploadResult>): Promise<unknown> {
+async function captureError(promise: Promise<unknown>): Promise<unknown> {
   return promise.then(
     () => null,
     (error: unknown) => error

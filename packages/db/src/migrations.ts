@@ -265,6 +265,30 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     json(state) {
       if (!Array.isArray(state.draftReports)) state.draftReports = [];
     }
+  },
+  {
+    id: "0007_drafts_content_type",
+    // What a draft's content is. Until this step every draft was a page, so the
+    // default is the whole backfill: each pre-existing row becomes `text/html`,
+    // which is exactly what it always was. The value is spelled out here rather
+    // than read from the image policy, so this step keeps meaning what it meant
+    // when it merged.
+    //
+    // The column sits on the draft, not the version, because it is fixed for
+    // the draft's whole life: an update never changes what a draft is.
+    postgres: `
+      ALTER TABLE drafts ADD COLUMN IF NOT EXISTS content_type TEXT NOT NULL DEFAULT 'text/html';
+    `,
+    json(state) {
+      const drafts = state.drafts;
+      if (!Array.isArray(drafts)) return;
+
+      for (const draft of drafts) {
+        if (!draft || typeof draft !== "object") continue;
+        const row = draft as Record<string, unknown>;
+        if (typeof row.contentType !== "string") row.contentType = "text/html";
+      }
+    }
   }
 ];
 

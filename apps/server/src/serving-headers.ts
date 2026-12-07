@@ -13,7 +13,8 @@
  * Cache lifetimes are keyed to URL shape and are never coupled to a CDN purge
  * API. A version URL names immutable content, so it is cached for a year; the
  * latest-draft URL follows the draft, so it gets a short window that lets an
- * update land on its own.
+ * update land on its own. An image URL is cached like a version URL, because an
+ * image has one version and can never be updated.
  */
 
 export const DRAFT_ROBOTS_TAG = "noindex";
@@ -72,6 +73,17 @@ export const ICON_CACHE_CONTROL = "public, max-age=86400";
 const LATEST_DRAFT_CACHE_CONTROL = "public, max-age=60";
 
 const DRAFT_VERSION_CACHE_CONTROL = "public, max-age=31536000, immutable";
+
+/** An image URL names content that can never change, exactly as a version URL does. */
+export const IMAGE_CACHE_CONTROL = DRAFT_VERSION_CACHE_CONTROL;
+
+/**
+ * An image's own policy. An image is bytes rather than a document, so it has
+ * nothing to load. `sandbox` is for the case the type and `nosniff` already
+ * rule out: were a browser ever to treat the bytes as a document, it would run
+ * in an opaque origin with scripts off, not as this host.
+ */
+export const IMAGE_CONTENT_SECURITY_POLICY = "default-src 'none'; sandbox";
 
 export function servedDraftCacheControl(versionNumber: number | undefined): string {
   return versionNumber === undefined ? LATEST_DRAFT_CACHE_CONTROL : DRAFT_VERSION_CACHE_CONTROL;

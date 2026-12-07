@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ServerConfig } from "@patchpage/config";
 import { JsonFilePatchPageDb } from "@patchpage/db";
-import { FileSystemHtmlStorage } from "@patchpage/storage";
+import { FileSystemObjectStorage } from "@patchpage/storage";
 import {
   Analytics,
   createAnalytics,
@@ -125,7 +125,7 @@ async function createWatchedApp(
   const analytics = options.analytics ?? new RecordingAnalytics();
   const db = new JsonFilePatchPageDb(path.join(tempDir, `${label}-db.json`), { clock });
   await db.initialize("dev-token");
-  const storage = new FileSystemHtmlStorage(path.join(tempDir, `${label}-drafts`));
+  const storage = new FileSystemObjectStorage(path.join(tempDir, `${label}-drafts`));
   const config = testConfig({
     jsonDbFile: path.join(tempDir, `${label}-db.json`),
     ...options.config
@@ -253,6 +253,48 @@ describe("server-side analytics", () => {
     expect(created.principalId).toBe(updated.principalId);
     expect(updated.properties.draftId).toBe(draftId);
     expect(updated.properties.versionNumber).toBe(2);
+
+    await watched.close();
+  });
+
+  it("reports a hosted image as a created draft, by its type and size and nothing else", async () => {
+    const watched = await createWatchedApp("image");
+    const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
+
+    const upload = await watched.app.inject({
+      method: "POST",
+      url: "/api/images?filename=private-roadmap.png",
+      headers: { authorization: "Bearer dev-token", "content-type": "image/png" },
+      payload: bytes
+    });
+    expect(upload.statusCode).toBe(201);
+    const image = upload.json() as { id: string };
+
+    const created = watched.analytics.only();
+    expect(created.name).toBe("draft.created");
+    expect(created.properties).toEqual({
+      draftId: image.id,
+      apiTokenId: created.properties.apiTokenId,
+      versionNumber: 1,
+      contentType: "image/png",
+      imageBytes: bytes.byteLength
+    });
+    // Neither the filename nor the address it is served at.
+    expect(JSON.stringify(created)).not.toContain("private-roadmap");
+    expect(JSON.stringify(created)).not.toContain("/i/");
+
+    // Fetching it is a visit, and a visit is never an event.
+    const served = await watched.app.inject({ method: "GET", url: `/i/${image.id}.png` });
+    expect(served.statusCode).toBe(200);
+    expect(watched.analytics.names()).toEqual(["draft.created"]);
+
+    const deleted = await watched.app.inject({
+      method: "DELETE",
+      url: `/api/images/${image.id}`,
+      headers: { authorization: "Bearer dev-token" }
+    });
+    expect(deleted.statusCode).toBe(200);
+    expect(watched.analytics.names()).toEqual(["draft.created", "draft.deleted"]);
 
     await watched.close();
   });

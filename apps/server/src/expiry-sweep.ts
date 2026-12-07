@@ -1,12 +1,12 @@
 import type { PatchPageDb } from "@patchpage/db";
-import type { HtmlStorage } from "@patchpage/storage";
+import type { ObjectStorage } from "@patchpage/storage";
 import type { Analytics } from "./analytics.js";
 
 /**
  * The expiry sweep — the job that makes draft expiry real.
  *
  * A draft whose retention clock has run out already stops serving and refuses
- * updates; the row and its stored HTML are still there, still costing storage,
+ * updates; the row and its stored content are still there, still costing storage,
  * still counting against its creator's draft quota. The sweep is what finishes
  * the job: for each expired, unpinned draft it hard-deletes the record and then
  * the content behind it. There is no recovery — republishing is the way back.
@@ -50,7 +50,7 @@ export interface ExpirySweepLog {
 
 export interface ExpirySweepOptions {
   db: PatchPageDb;
-  storage: HtmlStorage;
+  storage: ObjectStorage;
   /**
    * Where a taken draft is reported. Left out, the sweep reports nothing and
    * behaves exactly as it did.
@@ -142,7 +142,7 @@ async function sweepDraft(
 
   for (const objectKey of objectKeys) {
     try {
-      await options.storage.deleteHtmlObject(objectKey);
+      await options.storage.deleteObject(objectKey);
     } catch (error) {
       // The record is already gone, so nothing serves this object and no later
       // run will list it again. It is storage to reclaim by hand, not a draft

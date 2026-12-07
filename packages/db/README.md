@@ -51,6 +51,20 @@ forward must give the app and its database the same clock function.** Passing on
 only to `createApp` moves the rate limiters and leaves retention on wall time,
 which looks like the clock working and proves nothing.
 
+## Content type
+
+Every draft has a `contentType`: `text/html` for a page, or one of the hosted
+image types. It is set when the draft is created and never changes. An update
+is for a page and nothing else: it must carry a page and name a draft that
+holds one, or the draft is unavailable to it exactly as an unknown one is —
+`assertUploadTarget` and `recordUpload` both check, so the rule holds at the
+preflight and at the write. That is what makes an image immutable here: no call
+on the port adds a version to an image, whatever content type it carries.
+
+Nothing else on the port reads it. Quota, retention, the sweep, pins, reports,
+and moderation all act on the draft row, so they cover an image without a
+second code path.
+
 ## Reports
 
 `draft_reports` is where a reader's flag on a served draft lands, written by
@@ -143,12 +157,15 @@ trust-model cutover removed it, and no sentinel principal is seeded now.)
 
 Two objects are easy to confuse, so they are named here. **`0002_drafts_account_id_index`,
 `0003_drafts_expiry_columns`, `0004_drafts_pinned_at`,
-`0005_self_service_mint_records`, and `0006_draft_reports` are the shipped
-additive migrations** — each ships permanently and none supersedes another;
+`0005_self_service_mint_records`, `0006_draft_reports`, and
+`0007_drafts_content_type` are the shipped additive migrations** — each ships
+permanently and none supersedes another;
 `0002` exists because ownership lookups scan `drafts` by account, `0004` adds the
 pin plus the partial index the sweep scans, `0005` adds the `token_mints` table
 the per-address mint quota counts plus the provenance mark on `accounts`, and
-`0006` adds a whole table rather than a column (see "Reports" above). The list
+`0006` adds a whole table rather than a column (see "Reports" above), and `0007`
+adds the content type that tells an image draft from a page (see "Content type"
+above). The list
 ran with `0005` absent for a while, because `0006` merged first and an ID is
 immutable once merged — a gap is legal, since apply order is ID order and the
 ledger records what actually ran. `0005` has since landed and filled it. The
