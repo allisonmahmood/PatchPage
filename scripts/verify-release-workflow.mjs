@@ -1020,21 +1020,21 @@ const reviewedReleaseJobContracts = new Map([
   [
     "verify-server-image",
     {
-      digest: "31e26ce666c88fdc4f23e1434deac4b9afda2402ee05e5c3ed226de41af87811",
+      digest: "b989ff84d026fe72caa6aa3717b04943799ee8be199d6701600fd83c017df930",
       permissions: { contents: "read" }
     }
   ],
   [
     "docker-ghcr",
     {
-      digest: "d4e7b62918f5d9150011f384b1514a24a5a637cb617dc69ece3d769b7155ed20",
+      digest: "1ea2e9beb5300cbe032eeac6a6b28c2625b1de49a8391c6b9d6349185e711a15",
       permissions: { packages: "write" }
     }
   ],
   [
     "ghcr-anonymous-smoke",
     {
-      digest: "24b6be0ef3359d0a1a46e6a76f4d0fd61e6db93924594f7962d1ea91bda99d63",
+      digest: "161e008afdf1954c2e718aae355ebcd22b37f4c23a23e261170cbd117ca7f07d",
       permissions: {}
     }
   ],
@@ -1124,14 +1124,14 @@ const reviewedReconcileJobContracts = new Map([
   [
     "rebuild",
     {
-      digest: "920fd409c864dae2f92f54f7ef14c57ceed3c45b0042ff084fca306dd8f69f55",
+      digest: "1d4e9394cb4e026e6fde06a8f27ad68584c4c4896d95aba2ae4b5cc95921f1da",
       permissions: { contents: "read" }
     }
   ],
   [
     "publish-ghcr",
     {
-      digest: "23a606d3857b15b976ce5c7741fda0cd714836fe8b392ab5a318a0bca4699e91",
+      digest: "e8d8d237b73658dad5e9a45989642b8148e4e7b684cbfc5478ad2dbe71fc0800",
       permissions: { actions: "read", packages: "write" }
     }
   ],
@@ -1152,7 +1152,7 @@ const reviewedReconcileJobContracts = new Map([
   [
     "ghcr-anonymous-acceptance",
     {
-      digest: "94c89f3c826ae9744e7d122069254b988dcf56f4aa3d63f2397ad0871ec9db8f",
+      digest: "761c5bfbb8d3f90fb8564915dfb176fb5a63ca69e54b32f179b620068d98bbaf",
       permissions: {}
     }
   ]
@@ -5220,8 +5220,8 @@ async function runMutationChecks() {
         env: {
           PATCHPAGE_RELEASE_WORKFLOW_SOURCE: replaceOnce(
             workflow,
-            "  docker-ghcr:\n    name: Publish verified server image to GHCR (no checkout)\n    needs: [guard, publish-npm, verify-server-image]\n    runs-on: ubuntu-latest\n    permissions:\n      packages: write",
-            '  docker-ghcr:\n    name: Publish verified server image to GHCR (no checkout)\n    needs: [guard, publish-npm, verify-server-image]\n    runs-on: ubuntu-latest\n    permissions:\n      packages: write\n      "id-token": write'
+            "  docker-ghcr:\n    name: Publish verified server image to GHCR (no checkout)\n    needs: [guard, publish-npm, verify-server-image]\n    runs-on: ubuntu-24.04\n    permissions:\n      packages: write",
+            '  docker-ghcr:\n    name: Publish verified server image to GHCR (no checkout)\n    needs: [guard, publish-npm, verify-server-image]\n    runs-on: ubuntu-24.04\n    permissions:\n      packages: write\n      "id-token": write'
           )
         },
         expected:
@@ -5232,8 +5232,8 @@ async function runMutationChecks() {
         env: {
           PATCHPAGE_RELEASE_WORKFLOW_SOURCE: replaceOnce(
             workflow,
-            "  docker-ghcr:\n    name: Publish verified server image to GHCR (no checkout)\n    needs: [guard, publish-npm, verify-server-image]\n    runs-on: ubuntu-latest",
-            "  docker-ghcr:\n    name: Publish verified server image to GHCR (no checkout)\n    needs: [guard, publish-npm, verify-server-image]\n    runs-on: ubuntu-latest\n    container: attacker/image:latest"
+            "  docker-ghcr:\n    name: Publish verified server image to GHCR (no checkout)\n    needs: [guard, publish-npm, verify-server-image]\n    runs-on: ubuntu-24.04",
+            "  docker-ghcr:\n    name: Publish verified server image to GHCR (no checkout)\n    needs: [guard, publish-npm, verify-server-image]\n    runs-on: ubuntu-24.04\n    container: attacker/image:latest"
           )
         },
         expected:
@@ -5244,8 +5244,8 @@ async function runMutationChecks() {
         env: {
           PATCHPAGE_RELEASE_WORKFLOW_SOURCE: replaceOnce(
             workflow,
-            "  docker-ghcr:\n    name: Publish verified server image to GHCR (no checkout)\n    needs: [guard, publish-npm, verify-server-image]\n    runs-on: ubuntu-latest",
-            "  docker-ghcr:\n    name: Publish verified server image to GHCR (no checkout)\n    needs: [guard, publish-npm, verify-server-image]\n    runs-on: ubuntu-latest\n    services:\n      attacker:\n        image: attacker/image:latest"
+            "  docker-ghcr:\n    name: Publish verified server image to GHCR (no checkout)\n    needs: [guard, publish-npm, verify-server-image]\n    runs-on: ubuntu-24.04",
+            "  docker-ghcr:\n    name: Publish verified server image to GHCR (no checkout)\n    needs: [guard, publish-npm, verify-server-image]\n    runs-on: ubuntu-24.04\n    services:\n      attacker:\n        image: attacker/image:latest"
           )
         },
         expected:
@@ -5256,8 +5256,8 @@ async function runMutationChecks() {
         env: {
           PATCHPAGE_RELEASE_WORKFLOW_SOURCE: replaceOnce(
             workflow,
-            "  verify-server-image:\n    name: Build and verify server image without registry credentials\n    needs: guard\n    runs-on: ubuntu-latest\n    permissions:\n      contents: read",
-            '  verify-server-image:\n    name: Build and verify server image without registry credentials\n    needs: guard\n    runs-on: ubuntu-latest\n    permissions:\n      contents: read\n      "id-token": write'
+            "  verify-server-image:\n    name: Build and verify server image without registry credentials\n    needs: guard\n    runs-on: ubuntu-24.04\n    permissions:\n      contents: read",
+            '  verify-server-image:\n    name: Build and verify server image without registry credentials\n    needs: guard\n    runs-on: ubuntu-24.04\n    permissions:\n      contents: read\n      "id-token": write'
           )
         },
         expected:
@@ -5279,8 +5279,8 @@ async function runMutationChecks() {
         env: {
           PATCHPAGE_RELEASE_WORKFLOW_SOURCE: replaceOnce(
             workflow,
-            "  ghcr-anonymous-smoke:\n    name: Anonymous GHCR public-visibility gate (manual visibility required)\n    needs: [guard, docker-ghcr]\n    runs-on: ubuntu-latest\n    permissions: {}",
-            "  ghcr-anonymous-smoke:\n    name: Anonymous GHCR public-visibility gate (manual visibility required)\n    needs: [guard, docker-ghcr]\n    runs-on: ubuntu-latest\n    permissions:\n      id-token: write"
+            "  ghcr-anonymous-smoke:\n    name: Anonymous GHCR public-visibility gate (manual visibility required)\n    needs: [guard, docker-ghcr]\n    runs-on: ubuntu-24.04\n    permissions: {}",
+            "  ghcr-anonymous-smoke:\n    name: Anonymous GHCR public-visibility gate (manual visibility required)\n    needs: [guard, docker-ghcr]\n    runs-on: ubuntu-24.04\n    permissions:\n      id-token: write"
           )
         },
         expected:
@@ -5326,8 +5326,8 @@ async function runMutationChecks() {
         env: {
           PATCHPAGE_RELEASE_WORKFLOW_SOURCE: replaceOnce(
             workflow,
-            "  ghcr-anonymous-smoke:\n    name: Anonymous GHCR public-visibility gate (manual visibility required)\n    needs: [guard, docker-ghcr]\n    runs-on: ubuntu-latest\n    permissions: {}",
-            '  ghcr-anonymous-smoke:\n    name: Anonymous GHCR public-visibility gate (manual visibility required)\n    needs: [guard, docker-ghcr]\n    runs-on: ubuntu-latest\n    permissions: !!omap [ { "id-token": write } ]'
+            "  ghcr-anonymous-smoke:\n    name: Anonymous GHCR public-visibility gate (manual visibility required)\n    needs: [guard, docker-ghcr]\n    runs-on: ubuntu-24.04\n    permissions: {}",
+            '  ghcr-anonymous-smoke:\n    name: Anonymous GHCR public-visibility gate (manual visibility required)\n    needs: [guard, docker-ghcr]\n    runs-on: ubuntu-24.04\n    permissions: !!omap [ { "id-token": write } ]'
           )
         },
         expected: /explicit tags are forbidden/

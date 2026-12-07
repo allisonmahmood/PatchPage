@@ -13,6 +13,11 @@ concurrency:
   queue: max
   cancel-in-progress: false
 
+# The jobs that build, save, load, or pull the server image run on ubuntu-24.04
+# rather than `ubuntu-latest`. They compare an image's config digest with
+# `docker image inspect`'s `.Id`, and the two are the same value only under
+# Docker's classic image store; ubuntu-26.04 ships the containerd image store.
+# See the `docker` job in ci.yml.
 jobs:
   guard:
     runs-on: ubuntu-latest
@@ -447,7 +452,7 @@ jobs:
   verify-server-image:
     name: Build and verify server image without registry credentials
     needs: guard
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     outputs:
@@ -521,7 +526,7 @@ jobs:
   docker-ghcr:
     name: Publish verified server image to GHCR (no checkout)
     needs: [guard, publish-npm, verify-server-image]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       packages: write
     outputs:
@@ -849,7 +854,7 @@ jobs:
   ghcr-anonymous-smoke:
     name: Anonymous GHCR public-visibility gate (manual visibility required)
     needs: [guard, docker-ghcr]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions: {}
     steps:
       - name: Verify the semver tag, exact digest, config, and health without credentials
