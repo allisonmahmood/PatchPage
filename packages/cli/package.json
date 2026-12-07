@@ -1,6 +1,6 @@
 {
   "name": "patchpage",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "Upload static HTML drafts to PatchPage.",
   "type": "module",
   "license": "MIT",
